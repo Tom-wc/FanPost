@@ -18,7 +18,7 @@ const blank = (): AppData => ({
   tasks: [],
   accountSelections: {},
   notifications: [],
-  settings: { imageConcurrency: 4, videoConcurrency: 3, samePlatformGapMin: 10, historyRetention: "forever", systemNotify: "action" },
+  settings: { imageConcurrency: 4, videoConcurrency: 3, samePlatformGapMin: 10, historyRetention: "forever", systemNotify: "action", alertMutes: {}, updateSnooze: null },
   publishLog: [],
   mpDrafts: [],
 });

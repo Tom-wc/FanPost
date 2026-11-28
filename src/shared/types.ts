@@ -120,12 +120,19 @@ export interface AppData {
 }
 export type HistoryRetention = "forever" | "30d" | "7d" | "none";
 export type SystemNotifyMode = "all" | "action" | "off";
+export interface UpdateSnooze {
+  version: string;
+  until: number;
+}
+
 export interface AppSettings {
   imageConcurrency: number;
   videoConcurrency: number;
   samePlatformGapMin: number;
   historyRetention: HistoryRetention;
   systemNotify: SystemNotifyMode;
+  alertMutes: Record<string, number>;
+  updateSnooze: UpdateSnooze | null;
 }
 export type NotificationLevel = "info" | "success" | "warning" | "error";
 export type NotificationKind =

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button, Image, Typography, message } from "antd";
 import { publishAppInfo, useAppInfo, PromoSlotView } from "./Promo";
+import { forceUpdatePrompt } from "./UpdatePrompt";
 import { openTutorial } from "./Tutorial";
 import { TUTORIAL_SECTIONS, type TutorialTopic } from "../../shared/tutorial";
 
@@ -14,6 +15,7 @@ const FEATURES = [
   "公众号单独入口：按原排版采集文章、富文本编辑、通过官方接口存草稿或一键复制。",
   "导入图文：表格批量、图片文件夹批量、网页取图文、Word / PPT / Markdown / PDF 文档。",
   "多账号管理：每个账号独立登录、互不串号，自动巡检登录状态，掉线及时提醒。",
+  "账号看板：按平台汇总今日额度与在线状态；掉线、定时风险、发布失败、待点发布、未回复评论、断更集中到「需要你处理」，点一条直达处理，顶部横幅轮播紧要提醒，不着急的提醒可以忽略 24 小时。",
   "增长工具：评论 · 私信工作台统一回复粉丝；热点创作插件按账号赛道选题、AI 分账号写稿并自动配图。",
   "安全把控：敏感词检查、每个账号每天的发布次数、采集内容照搬比例、多账号内容重复度检查，AI 内容强制标注。",
 ];
@@ -37,6 +39,10 @@ export function AboutPage() {
     try {
       const v = await window.fanpost.getAppInfo(true);
       publishAppInfo(v);
+      if (v.hasUpdate && v.latestVersion) {
+        await window.fanpost.updateSettings({ updateSnooze: null }).catch(() => undefined);
+        forceUpdatePrompt();
+      }
       message[v.hasUpdate ? "info" : "success"](v.hasUpdate ? "有新版本 " + v.latestVersion : v.latestVersion ? "已是最新版本" : "暂时查不到新版本信息");
     } catch (error) {
       message.error("检查失败：" + (error instanceof Error ? error.message : String(error)));

@@ -26,11 +26,12 @@ import { DraftList } from "./DraftList";
 import { useLeaveConfirm } from "./LeaveConfirm";
 import { MissedSchedules } from "./MissedSchedules";
 import dayjs from "dayjs";
-import { ClockCircleOutlined } from "@ant-design/icons";
+import { AppstoreOutlined, ClockCircleOutlined } from "@ant-design/icons";
 import { draftLabel } from "../../shared/drafts";
 import { PublishRecords } from "./PublishRecords";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { AccountList } from "./AccountList";
+import { AccountBoard } from "./AccountBoard";
+import { PlatformPicker } from "./PlatformPicker";
 import { SettingsPage } from "./SettingsPage";
 import { UpgradeModal, handleQuota } from "./LicensePanel";
 import { DEFAULT_SETTINGS, accountLabel, countByPlatform } from "../../shared/accounts";
@@ -42,8 +43,10 @@ import { MpPage } from "./MpPage";
 import { GrowthPage } from "./GrowthPage";
 import { AboutPage } from "./AboutPage";
 import { NoticeBar, PromoSlotView, useAppInfo } from "./Promo";
+import { UpdatePrompt } from "./UpdatePrompt";
 import { HelpLink, TutorialHost } from "./Tutorial";
 import type { TutorialTopic } from "../../shared/tutorial";
+import type { UpdateSnooze } from "../../shared/types";
 import { antTheme, applyCssVars, findTheme, loadThemeId, saveThemeId, type ThemeId } from "./theme";
 const brandUrl = new URL("./assets/brand.png", import.meta.url).href;
 
@@ -55,8 +58,6 @@ const STATS: Array<{ kind: StatKind; label: string; tone: (n: number) => "ok" | 
   { kind: "done", label: "已发布", tone: () => undefined },
 ];
 const empty: AppData = { accounts: [], drafts: [], savedDrafts: [], tasks: [], accountSelections: {}, notifications: [], settings: DEFAULT_SETTINGS, publishLog: [], mpDrafts: [] };
-const mpLogoUrl = new URL("./assets/platforms/mp.png", import.meta.url).href;
-const ALL_CHANNELS = platforms.length + 1;
 const NAV: Array<{ key: Page; label: string; icon: React.ReactNode }> = [
   { key: "accounts", label: "账号", icon: <TeamOutlined /> },
   { key: "image", label: "图文", icon: <PictureOutlined /> },
@@ -84,6 +85,7 @@ function Main({ themeId, setThemeId }: { themeId: ThemeId; setThemeId: (id: Them
     [notifyOpen, setNotifyOpen] = useState(false),
     [statOpen, setStatOpen] = useState<StatKind>(),
     [overlays, setOverlays] = useState<string[]>([]),
+    [dataReady, setDataReady] = useState(false),
     host = useRef<HTMLDivElement>(null),
     guard = useRef<LeaveGuard | undefined>(undefined);
   const leave = useLeaveConfirm(guard);
@@ -94,6 +96,10 @@ function Main({ themeId, setThemeId }: { themeId: ThemeId; setThemeId: (id: Them
     return true;
   };
   const [draftsNonce, setDraftsNonce] = useState(0);
+  const goRecords = async (type: ContentType) => {
+    lastSection[type] = "records";
+    if (await go(type === "video" ? "video" : "image")) setDraftsNonce((n) => n + 1);
+  };
   const goDrafts = async (type: ContentType = "image_text") => {
     lastSection[type] = "drafts";
     if (await go(type === "video" ? "video" : "image")) setDraftsNonce((n) => n + 1);
@@ -105,13 +111,25 @@ function Main({ themeId, setThemeId }: { themeId: ThemeId; setThemeId: (id: Them
       }),
     [],
   );
-  const refresh = () => window.fanpost.getData().then(setData);
+  const refresh = () =>
+    window.fanpost.getData().then((d) => {
+      setData(d);
+      setDataReady(true);
+    });
   useEffect(() => {
     refresh();
     return window.fanpost.onDataChanged(refresh);
   }, []);
   useEffect(() => window.fanpost.onNotificationOpen(() => setNotifyOpen(true)), []);
-  const hasUpdate = !!useAppInfo()?.hasUpdate;
+  const appInfo = useAppInfo();
+  const hasUpdate = !!appInfo?.hasUpdate;
+  const saveSnooze = async (next: UpdateSnooze | null) => {
+    try {
+      setData(await window.fanpost.updateSettings({ updateSnooze: next }));
+    } catch (e) {
+      message.error("保存失败：" + (e instanceof Error ? e.message : String(e)));
+    }
+  };
   useEffect(
     () =>
       window.fanpost.onNotification((n) => {
@@ -158,6 +176,10 @@ function Main({ themeId, setThemeId }: { themeId: ThemeId; setThemeId: (id: Them
     if (!tabs.includes(a.id)) setTabs([...tabs, a.id]);
     setActive(a.id);
     await window.fanpost.showBrowser(a.id);
+  }
+  async function backToBoard() {
+    setActive(undefined);
+    await window.fanpost.hideBrowser();
   }
   async function closeTab(id: string) {
     await window.fanpost.closeBrowser(id);
@@ -265,33 +287,16 @@ function Main({ themeId, setThemeId }: { themeId: ThemeId; setThemeId: (id: Them
             ))}
           </div>
         </header>
-        <NoticeBar onUpdate={() => void go("about")} />
+        <NoticeBar />
         <div className="stage-body" key={page}>
           {page === "accounts" ? (
-            <div className="accounts">
-              <aside className="account-side panel">
-                <div className="panel-head">
-                  <h3>平台账号</h3>
-                  <span className="muted num">{data.accounts.length}</span>
-                </div>
-                <Button type="primary" icon={<PlusOutlined />} block onClick={async () => { await window.fanpost.hideBrowser(); setAddOpen(true); }}>
-                  添加账号
-                </Button>
-                <AccountList
-                  data={data}
-                  active={active}
-                  onChoose={(a) => void choose(a)}
-                  onRemoved={closeTab}
-                  setData={setData}
-                  hideBrowser={() => window.fanpost.hideBrowser()}
-                  restoreBrowser={async () => {
-                    if (active && data.accounts.some((a) => a.id === active)) await window.fanpost.showBrowser(active);
-                  }}
-                />
-              </aside>
-              <section className="browser-shell panel">
-                {tabs.length > 0 && (
+            <div className={"accounts" + (active && activeAccount ? " is-browsing" : "")}>
+              {active && activeAccount ? (
+                <section className="browser-shell panel">
                   <div className="browser-tabs" role="tablist">
+                    <button type="button" className="browser-back" onClick={() => void backToBoard()}>
+                      <AppstoreOutlined /> 账号看板
+                    </button>
                     {tabs.map((id) => {
                       const a = data.accounts.find((x) => x.id === id);
                       return a ? (
@@ -303,53 +308,46 @@ function Main({ themeId, setThemeId }: { themeId: ThemeId; setThemeId: (id: Them
                       ) : null;
                     })}
                   </div>
-                )}
-                {active && activeAccount ? (
-                  <>
-                    <div className="browser-bar">
-                      <div className="nav-btns">
-                        <Button type="text" icon={<ArrowLeftOutlined />} aria-label="后退" onClick={() => window.fanpost.browserNavigate("back", active)} />
-                        <Button type="text" icon={<ArrowRightOutlined />} aria-label="前进" onClick={() => window.fanpost.browserNavigate("forward", active)} />
-                        <Button type="text" icon={<ReloadOutlined />} aria-label="刷新" onClick={() => window.fanpost.browserNavigate("reload", active)} />
-                        <Button type="text" icon={<HomeOutlined />} aria-label="首页" onClick={() => window.fanpost.browserNavigate("home", active)} />
-                      </div>
-                      <span className="url num">{platformMap[activeAccount.platform].homeUrl}</span>
-                      <Button type="primary" icon={<UploadOutlined />} onClick={() => window.fanpost.showBrowser(active, "publish")}>
-                        进入发布页
-                      </Button>
+                  <div className="browser-bar">
+                    <div className="nav-btns">
+                      <Button type="text" icon={<ArrowLeftOutlined />} aria-label="后退" onClick={() => window.fanpost.browserNavigate("back", active)} />
+                      <Button type="text" icon={<ArrowRightOutlined />} aria-label="前进" onClick={() => window.fanpost.browserNavigate("forward", active)} />
+                      <Button type="text" icon={<ReloadOutlined />} aria-label="刷新" onClick={() => window.fanpost.browserNavigate("reload", active)} />
+                      <Button type="text" icon={<HomeOutlined />} aria-label="首页" onClick={() => window.fanpost.browserNavigate("home", active)} />
                     </div>
-                    <div ref={host} className="browser-host" />
-                  </>
-                ) : (
-                  <div className="hero-empty">
-                    <div className="orbit" aria-hidden>
-                      {platforms.map((p, i) => (
-                        <span key={p.id} style={{ ["--i" as string]: i, ["--n" as string]: ALL_CHANNELS }}>
-                          <PlatformLogo platform={p.id} />
-                        </span>
-                      ))}
-                      <span style={{ ["--i" as string]: platforms.length, ["--n" as string]: ALL_CHANNELS }}>
-                        <i className="platform-logo"><img src={mpLogoUrl} alt="公众号" title="公众号" draggable={false} /></i>
-                      </span>
-                      <img className="orbit-core" src={brandUrl} alt="" />
-                    </div>
-                    <h2>
-                      一次填写，<em>{ALL_CHANNELS}</em> 个平台同步就绪
-                    </h2>
-                    <PromoSlotView slot="home" variant="strip" />
-                    {data.accounts.length ? (
-                      <p>从左侧选一个账号，在这里打开它的官方后台。掉线的账号点开后直接扫码即可恢复。</p>
-                    ) : (
-                      <>
-                        <p>先添加一个平台账号，扫码登录后会自动识别名称。</p>
-                        <Button type="primary" size="large" icon={<PlusOutlined />} onClick={async () => { await window.fanpost.hideBrowser(); setAddOpen(true); }}>
-                          添加第一个账号
-                        </Button>
-                      </>
-                    )}
+                    <span className="url num">{platformMap[activeAccount.platform].homeUrl}</span>
+                    <Button type="primary" icon={<UploadOutlined />} onClick={() => window.fanpost.showBrowser(active, "publish")}>
+                      进入发布页
+                    </Button>
                   </div>
-                )}
-              </section>
+                  <div ref={host} className="browser-host" />
+                </section>
+              ) : (
+                <>
+                  <PromoSlotView slot="home" variant="strip" />
+                  <AccountBoard
+                    data={data}
+                    setData={setData}
+                    onOpen={(a) => void choose(a)}
+                    onPublish={(a) => void choose(a).then(() => window.fanpost.showBrowser(a.id, "publish"))}
+                    onAdd={() => setAddOpen(true)}
+                    onAddPlatform={(p) => void add(p)}
+                    onRemoved={closeTab}
+                    onOpenDraft={(id) => {
+                      const d = data.drafts.find((x) => x.id === id);
+                      void goRecords(d?.type === "video" ? "video" : "image_text");
+                    }}
+                    onOpenLeads={() => {
+                      try {
+                        localStorage.setItem("fanpost.growthTab", "leads");
+                      } catch {
+                        void 0;
+                      }
+                      void go("growth");
+                    }}
+                  />
+                </>
+              )}
             </div>
           ) : page === "mp" ? (
             <ErrorBoundary>
@@ -369,31 +367,29 @@ function Main({ themeId, setThemeId }: { themeId: ThemeId; setThemeId: (id: Them
         </div>
       </main>
       <UpgradeModal />
+      <UpdatePrompt info={appInfo} snooze={data.settings.updateSnooze} ready={dataReady} onSnooze={(s) => void saveSnooze(s)} />
       <TutorialHost onOverlay={overlay("tutorial")} />
       {leave.modal}
       <MissedSchedules />
       <NotificationCenter open={notifyOpen} onClose={() => setNotifyOpen(false)} data={data} setData={setData} onShowAccount={showAccount} onOpenTask={openTask} onOpenTasks={openTasks} />
       <Modal
-        title="添加账号"
-        width={760}
+        title={null}
+        width={820}
         open={addOpen}
         footer={null}
+        className="pp-modal"
         onCancel={async () => {
           setAddOpen(false);
           if (active) await window.fanpost.showBrowser(active);
         }}
       >
-        <p className="muted">选择平台后直接进入官方扫码登录页。同一平台可添加多个账号，每个账号的登录数据独立保存、互不影响。</p>
-        <div className="platform-picker">
-          {platforms.map((p) => (
-            <button key={p.id} onClick={() => add(p.id)}>
-              <PlatformLogo platform={p.id} />
-              <span>{p.name}</span>
-              {p.publishMode === "assisted" && <small>辅助</small>}
-              {accountCounts[p.id] ? <em className="num">已有 {accountCounts[p.id]}</em> : null}
-            </button>
-          ))}
+        <div className="pp-head">
+          <span className="kb-eyebrow">CONNECT</span>
+          <h2>接入一个平台账号</h2>
+          <p>选好平台后直接打开官方扫码页，用手机 App 扫码登录。账号密码不经过软件，同一平台可以接入多个账号，登录互不影响。</p>
         </div>
+        <PlatformPicker counts={accountCounts} onPick={(p) => void add(p)} />
+        <p className="pp-foot">公众号不在这里接入：左侧「公众号」页单独配置，走微信官方接口。</p>
       </Modal>
     </div>
   );

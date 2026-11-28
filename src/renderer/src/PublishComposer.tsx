@@ -670,7 +670,7 @@ export function PublishComposer({
             <span>声明原创</span>
             <Switch checked={original} onChange={setOriginal} aria-label="声明原创" />
           </div>
-          <p className="declare-note">{original ? "目前只有小红书发布页有「原创声明」，会自动打开并同意《原创声明须知》；开关是灰的账号会跳过并在卡片上注明。其他平台页面上没有原创选项，不受影响。只有你本人创作的内容才能打开。" : "不声明原创。B站已没有「自制 / 转载」选项，「创作声明」默认「内容无需标注」，即按自制投稿。"}</p>
+          <p className="declare-note">{original ? "小红书和视频号发布页有「原创声明」，会自动打开并同意须知；账号没开通原创资格或开关是灰的会跳过，并在卡片上注明。其他平台页面上没有原创选项，不受影响。只有你本人创作的内容才能打开。" : "不声明原创。B站已没有「自制 / 转载」选项，「创作声明」默认「内容无需标注」，即按自制投稿。"}</p>
           {declarationMissing.length > 0 && (
             <p className="declare-note">{declarationMissing.map((p) => platformMap[p].name).join("、")}没有「{DECLARATION_LABELS[declaration]}」这一项，将不添加声明</p>
           )}

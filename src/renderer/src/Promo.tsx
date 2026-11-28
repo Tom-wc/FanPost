@@ -76,12 +76,11 @@ const readDismissed = (): string[] => {
   }
 };
 
-export function NoticeBar({ onUpdate }: { onUpdate: () => void }) {
+export function NoticeBar() {
   const info = useAppInfo();
   const [dismissed, setDismissed] = useState<string[]>(readDismissed);
   const notices = (info?.notices ?? []).filter((n) => !dismissed.includes(n.id));
-  const showUpdate = !!info?.hasUpdate && !dismissed.includes("update-" + info.latestVersion);
-  if (!notices.length && !showUpdate) return null;
+  if (!notices.length) return null;
   const close = (n: Notice) => {
     const next = [...dismissed, n.id].slice(-50);
     setDismissed(next);
@@ -93,16 +92,6 @@ export function NoticeBar({ onUpdate }: { onUpdate: () => void }) {
   };
   return (
     <div className="notice-bar">
-      {info?.hasUpdate && !dismissed.includes("update-" + info.latestVersion) && (
-        <Alert
-          type="success"
-          showIcon
-          closable={{ onClose: () => close({ id: "update-" + info.latestVersion, title: "", body: "", level: "info" }) }}
-          title={"新版本 " + info.latestVersion + " 可以更新了"}
-          description={info.releaseNotes ? info.releaseNotes.split("\n").filter((l) => l.trim()).slice(0, 2).join("；") : undefined}
-          action={<Button size="small" type="primary" onClick={onUpdate}>查看更新</Button>}
-        />
-      )}
       {notices.map((n) => (
         <Alert
           key={n.id}

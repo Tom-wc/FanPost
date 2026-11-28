@@ -25,8 +25,8 @@ test("interleave keeps single-account order unchanged", () => {
 
 test("settings are clamped and defaulted", () => {
   assert.deepEqual(normalizeSettings(undefined), DEFAULT_SETTINGS);
-  assert.deepEqual(normalizeSettings({ imageConcurrency: 0, videoConcurrency: 99, samePlatformGapMin: -4 }), { imageConcurrency: 1, videoConcurrency: 9, samePlatformGapMin: 0, historyRetention: "forever", systemNotify: "action" });
-  assert.deepEqual(normalizeSettings({ imageConcurrency: "x", videoConcurrency: 2.6, samePlatformGapMin: 2.6, gapMinSec: 60 }), { imageConcurrency: 4, videoConcurrency: 3, samePlatformGapMin: 3, historyRetention: "forever", systemNotify: "action" });
+  assert.deepEqual(normalizeSettings({ imageConcurrency: 0, videoConcurrency: 99, samePlatformGapMin: -4 }), { imageConcurrency: 1, videoConcurrency: 9, samePlatformGapMin: 0, historyRetention: "forever", systemNotify: "action", alertMutes: {}, updateSnooze: null });
+  assert.deepEqual(normalizeSettings({ imageConcurrency: "x", videoConcurrency: 2.6, samePlatformGapMin: 2.6, gapMinSec: 60 }), { imageConcurrency: 4, videoConcurrency: 3, samePlatformGapMin: 3, historyRetention: "forever", systemNotify: "action", alertMutes: {}, updateSnooze: null });
 });
 
 test("remark trims, caps length and drives labels", () => {

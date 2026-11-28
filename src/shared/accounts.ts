@@ -1,8 +1,11 @@
 import type { Account, AppSettings, Platform, SystemNotifyMode } from "./types";
 import { platformMap } from "./platforms.ts";
 import { isHistoryRetention } from "./history.ts";
+import { MUTE_TTL_MS } from "./board.ts";
+import { normalizeUpdateSnooze } from "./update.ts";
 
 export const REMARK_MAX = 20;
+export const MUTE_MAX = 200;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   imageConcurrency: 4,
@@ -10,6 +13,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   samePlatformGapMin: 10,
   historyRetention: "forever",
   systemNotify: "action",
+  alertMutes: {},
+  updateSnooze: null,
 };
 
 export const SYSTEM_NOTIFY_OPTIONS: Array<{ value: SystemNotifyMode; label: string; hint: string }> = [
@@ -19,6 +24,17 @@ export const SYSTEM_NOTIFY_OPTIONS: Array<{ value: SystemNotifyMode; label: stri
 ];
 
 const isSystemNotifyMode = (value: unknown): value is SystemNotifyMode => SYSTEM_NOTIFY_OPTIONS.some((o) => o.value === value);
+
+export function normalizeAlertMutes(value: unknown, now = Date.now()): Record<string, number> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .filter(([key, at]) => key.length > 0 && key.length <= 120 && Number.isFinite(Number(at)) && now - Number(at) < MUTE_TTL_MS)
+      .map(([key, at]) => [key, Number(at)] as const)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, MUTE_MAX),
+  );
+}
 
 export const SETTING_LIMITS = {
   concurrency: { min: 1, max: 9 },
@@ -39,6 +55,8 @@ export function normalizeSettings(value: unknown): AppSettings {
     samePlatformGapMin: clampInt(raw.samePlatformGapMin, samePlatformGapMin.min, samePlatformGapMin.max, DEFAULT_SETTINGS.samePlatformGapMin),
     historyRetention: isHistoryRetention(raw.historyRetention) ? raw.historyRetention : DEFAULT_SETTINGS.historyRetention,
     systemNotify: isSystemNotifyMode(raw.systemNotify) ? raw.systemNotify : DEFAULT_SETTINGS.systemNotify,
+    alertMutes: normalizeAlertMutes(raw.alertMutes),
+    updateSnooze: normalizeUpdateSnooze(raw.updateSnooze),
   };
 }
 

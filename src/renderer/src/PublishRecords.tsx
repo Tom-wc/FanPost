@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Input, Modal, Popconfirm, Space, Table, Tag, message } from "antd";
+import { Button, Input, Modal, Popconfirm, Space, Table, Tag, Tooltip, message } from "antd";
 import { DeleteOutlined } from "@ant-design/icons";
 import type { AppData, ContentType, PublishDraft, PublishTask } from "../../shared/types";
 import { platformMap } from "../../shared/platforms";
@@ -266,9 +266,9 @@ export function PublishRecords({
         </Button>
       )}
       {!DONE.includes(t.status) && (
-        <Button size="small" danger type="text" onClick={() => { setFailTask(t); setReason(""); }}>
-          标记失败
-        </Button>
+        <Tooltip title="平台上确实没发出去时用，记下原因方便统计"><Button size="small" onClick={() => { setFailTask(t); setReason(""); }}>
+          手动标为失败
+        </Button></Tooltip>
       )}
       {t.status === "failed" && isRetryable(t) && (
         <Button size="small" onClick={() => void retryAll()}>

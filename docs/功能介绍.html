@@ -1,0 +1,493 @@
+<title>FanPost 功能介绍</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+  :root {
+    --paper: #f6f5ef;
+    --card: #ffffff;
+    --ink: #17201d;
+    --muted: #5d6a64;
+    --jade: #146a5a;
+    --jade-soft: #e3eee9;
+    --clay: #b4532f;
+    --line: #e1dfd3;
+    --shot: #f0efe7;
+    --display: "Space Grotesk", "Inter", system-ui, sans-serif;
+    --body: "Inter", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+    --radius: 14px;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #0f1513;
+      --card: #161e1b;
+      --ink: #e8e7de;
+      --muted: #9aa8a2;
+      --jade: #56bda5;
+      --jade-soft: #1b2b26;
+      --clay: #d98a67;
+      --line: #27312d;
+      --shot: #1a2320;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #0f1513;
+    --card: #161e1b;
+    --ink: #e8e7de;
+    --muted: #9aa8a2;
+    --jade: #56bda5;
+    --jade-soft: #1b2b26;
+    --clay: #d98a67;
+    --line: #27312d;
+    --shot: #1a2320;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--body);
+    line-height: 1.72;
+    font-size: 16px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .page { max-width: 1080px; margin: 0 auto; padding-block: 0 64px; }
+
+  .eyebrow {
+    font-family: var(--display);
+    font-size: 12px;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: var(--jade);
+    font-weight: 600;
+  }
+
+  /* hero */
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+    gap: 40px;
+    align-items: center;
+    padding-block: 56px 44px;
+  }
+  .hero h1 {
+    font-size: clamp(30px, 4.4vw, 46px);
+    line-height: 1.24;
+    letter-spacing: -0.01em;
+    margin: 14px 0 16px;
+    text-wrap: balance;
+    font-weight: 700;
+  }
+  .hero h1 em { font-style: normal; color: var(--jade); }
+  .hero p.lede { font-size: 17px; color: var(--muted); margin: 0 0 26px; max-width: 34em; }
+  .facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1px;
+    background: var(--line);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .facts div { background: var(--card); padding: 12px 14px; min-width: 0; }
+  .facts b {
+    display: block;
+    font-family: var(--display);
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: .01em;
+  }
+  .facts span { font-size: 12.5px; color: var(--muted); }
+
+  .shot {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    border-radius: var(--radius);
+    border: 1px solid var(--line);
+    background: var(--shot);
+    box-shadow: 0 18px 40px -28px rgba(20, 40, 34, 0.55);
+  }
+  .shot.tall { width: auto; max-width: 100%; max-height: 480px; margin: 0 auto; }
+  figure { margin: 0; }
+  figcaption { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+
+  /* sections */
+  section { padding-block: 40px 8px; border-top: 1px solid var(--line); }
+  section:first-of-type { border-top: 0; }
+  h2 { font-size: clamp(22px, 2.6vw, 28px); line-height: 1.3; margin: 10px 0 6px; text-wrap: balance; }
+  .hint { color: var(--muted); margin: 0 0 26px; max-width: 46em; }
+  h3 { font-size: 17px; margin: 0 0 6px; }
+
+  /* platform table */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+  table { border-collapse: collapse; width: 100%; min-width: 520px; font-size: 14.5px; }
+  th, td { text-align: left; padding: 11px 16px; border-bottom: 1px solid var(--line); }
+  th { font-weight: 600; font-size: 12.5px; letter-spacing: .05em; color: var(--muted); text-transform: uppercase; }
+  tbody tr:last-child td { border-bottom: 0; }
+  td.mode { color: var(--muted); }
+  td.mode.auto { color: var(--ink); }
+  .tag {
+    display: inline-block;
+    font-size: 12px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--jade-soft);
+    color: var(--jade);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .tag.assist { background: transparent; border: 1px solid var(--line); color: var(--muted); }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--muted); margin-top: 12px; }
+
+  /* steps */
+  .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-bottom: 28px; }
+  .step { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 18px 16px; min-width: 0; }
+  .step .n { font-family: var(--display); font-size: 12px; color: var(--jade); letter-spacing: .1em; font-weight: 600; }
+  .step p { margin: 6px 0 0; font-size: 14.5px; color: var(--muted); }
+  .gif-wide { max-width: 720px; margin: 0 auto; }
+
+  /* feature cards */
+  .feature { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 30px; align-items: center; padding-block: 26px; border-top: 1px dashed var(--line); }
+  .feature:first-of-type { border-top: 0; }
+  .feature.flip { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+  .feature.flip .copy { order: 2; }
+  .feature p { margin: 0 0 10px; color: var(--muted); font-size: 15px; }
+  .feature ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14.5px; }
+  .feature li { margin: 3px 0; }
+
+  /* principles */
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .principle { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; min-width: 0; }
+  .principle b { display: block; font-size: 15px; margin-bottom: 3px; }
+  .principle span { font-size: 14px; color: var(--muted); }
+
+  /* meta strip */
+  .meta {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 16px;
+  }
+  .meta div { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; min-width: 0; }
+  .meta b { display: block; font-size: 14px; margin-bottom: 3px; }
+  .meta span { font-size: 13.5px; color: var(--muted); }
+
+  .note { font-size: 13.5px; color: var(--muted); border-left: 3px solid var(--jade); padding: 2px 0 2px 14px; margin: 22px 0 0; max-width: 52em; }
+  footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
+
+  @media (max-width: 860px) {
+    .hero { grid-template-columns: minmax(0, 1fr); gap: 26px; padding-block: 36px 30px; }
+    .steps { grid-template-columns: minmax(0, 1fr); }
+    .feature, .feature.flip { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .feature.flip .copy { order: 0; }
+    .grid2 { grid-template-columns: minmax(0, 1fr); }
+    .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+
+  @media print {
+    @page { size: A4; margin: 14mm 13mm; }
+
+    :root, :root[data-theme="dark"] {
+      --paper: #ffffff;
+      --card: #ffffff;
+      --ink: #17201d;
+      --muted: #4e5a55;
+      --jade: #146a5a;
+      --jade-soft: #e8f1ec;
+      --clay: #b4532f;
+      --line: #d8d6c9;
+      --shot: #f2f1e9;
+      color-scheme: light;
+    }
+
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    html, body { background: #fff; }
+    body { padding: 0; font-size: 10pt; line-height: 1.6; }
+    .page { max-width: none; padding-block: 0; }
+    .eyebrow { font-size: 8pt; letter-spacing: .14em; }
+
+    .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: 20px; padding-block: 0 10px; break-inside: avoid; }
+    .hero h1 { font-size: 22pt; line-height: 1.26; margin: 8px 0 10px; }
+    .hero p.lede { font-size: 10pt; margin-bottom: 12px; max-width: none; }
+    .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .facts div { padding: 8px 10px; }
+    .facts b { font-size: 10pt; }
+    .facts span { font-size: 8pt; }
+
+    .shot { box-shadow: none; border-radius: 8px; }
+    .shot.tall { max-height: 400px; }
+    .feature .shot { width: auto; max-width: 100%; max-height: 66mm; margin: 0 auto; display: block; }
+    .feature .shot.tall { max-height: 116mm; }
+    figcaption { font-size: 8.5pt; margin-top: 5px; }
+
+    section { padding-block: 14px 4px; }
+    .s-platform, .s-steps, .s-safe, .s-install { break-inside: avoid; }
+    h2 { font-size: 16pt; margin: 6px 0 4px; }
+    .hint { font-size: 9.5pt; margin-bottom: 10px; max-width: none; }
+    h3 { font-size: 11.5pt; }
+
+    .table-wrap { overflow: visible; border-radius: 8px; break-inside: avoid; }
+    table { min-width: 0; font-size: 9pt; }
+    th, td { padding: 5px 9px; }
+    th { font-size: 8pt; }
+    thead { display: table-header-group; }
+    tr { break-inside: avoid; }
+    .legend { font-size: 8.5pt; margin-top: 8px; gap: 6px 14px; }
+    .tag { font-size: 8pt; padding: 0 6px; }
+
+    .steps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; break-inside: avoid; }
+    .step { padding: 10px 12px; break-inside: avoid; }
+    .step p { font-size: 9pt; }
+
+    .feature, .feature.flip {
+      grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+      gap: 16px;
+      padding-block: 14px;
+      break-inside: avoid;
+      align-items: center;
+    }
+    .feature.flip { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); }
+    .feature .copy { order: 0; }
+    .feature.flip .copy { order: 2; }
+    .feature p { font-size: 9.5pt; margin-bottom: 6px; }
+    .feature ul { font-size: 9pt; padding-left: 14px; }
+
+    .grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .principle { padding: 10px 12px; break-inside: avoid; }
+    .principle b { font-size: 10pt; }
+    .principle span { font-size: 9pt; }
+
+    .meta { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; break-inside: avoid; }
+    .meta div { padding: 10px 12px; break-inside: avoid; }
+    .meta b { font-size: 9.5pt; }
+    .meta span { font-size: 9pt; }
+
+    .note { font-size: 9pt; margin-top: 12px; }
+    footer { font-size: 8.5pt; margin-top: 20px; padding-top: 10px; }
+    .gif-wide { max-width: 125mm; }
+
+    figure { break-inside: avoid; }
+    figcaption, .legend, .note, footer { break-inside: avoid; }
+    h2, h3, .eyebrow { break-after: avoid; }
+  }
+</style>
+
+<div class="page">
+
+  <header class="hero">
+    <div>
+      <div class="eyebrow">FanPost · 浪叉多平台发布助手 · 1.0.6</div>
+      <h1>一份图文或视频<br>填进 <em>11 个平台</em>的后台</h1>
+      <p class="lede">Windows 桌面软件。内容在账号自己的官方后台里自动填好，最后一步由你亲手点发布，不用为每个平台重复复制粘贴。</p>
+      <div class="facts">
+        <div><b>11 个平台</b><span>10 个自媒体平台 + 公众号</span></div>
+        <div><b>图文 / 视频</b><span>同一份草稿，各平台按规则校验</span></div>
+        <div><b>只填不发</b><span>停在发布前，由你检查后点</span></div>
+        <div><b>数据留本机</b><span>不上传账号、草稿、记录</span></div>
+      </div>
+    </div>
+    <figure>
+      <img class="shot" src="images/tutorial-03-compose.png" alt="FanPost 图文发布页：左侧素材与文案，右侧选账号与发布前检查">
+      <figcaption>发布页：左边素材和文案，右边选账号、看发布前检查。</figcaption>
+    </figure>
+  </header>
+
+  <section class="s-platform">
+    <div class="eyebrow">平台支持</div>
+    <h2>11 个平台，两种填写方式</h2>
+    <p class="hint">自动填写是打开平台发布页、上传素材、写入标题正文话题，停在发布按钮前；辅助模式适用于页面限制较多的平台，文案进剪贴板、点上传时自动选好草稿里的文件。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>平台</th><th>图文</th><th>视频</th><th>说明</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>抖音</td><td class="mode auto">自动填写</td><td class="mode auto">自动填写</td><td class="mode">主号、生活号等分开选</td></tr>
+          <tr><td>快手</td><td class="mode auto">自动填写</td><td class="mode auto">自动填写</td><td class="mode">没有标题框，标题并入正文</td></tr>
+          <tr><td>小红书</td><td class="mode auto">自动填写</td><td class="mode auto">自动填写</td><td class="mode">可按平台单独改文案</td></tr>
+          <tr><td>头条号</td><td class="mode auto">自动填写</td><td class="mode auto">自动填写</td><td class="mode">不勾「头条首发」</td></tr>
+          <tr><td>知乎</td><td class="mode auto">自动填写</td><td class="mode">—</td><td class="mode">只支持图文</td></tr>
+          <tr><td>百家号</td><td class="mode auto">自动填写</td><td class="mode">—</td><td class="mode">可能弹安全验证，软件会停下提醒</td></tr>
+          <tr><td>微博</td><td class="mode">辅助模式</td><td class="mode">辅助模式</td><td class="mode">文案进剪贴板，你粘贴</td></tr>
+          <tr><td>视频号</td><td class="mode">—</td><td class="mode auto">自动填写</td><td class="mode">原创声明按账号资格自动判断</td></tr>
+          <tr><td>哔哩哔哩</td><td class="mode">—</td><td class="mode auto">自动填写</td><td class="mode">分区可选，默认知识</td></tr>
+          <tr><td>企鹅号</td><td class="mode">—</td><td class="mode auto">自动填写</td><td class="mode">—</td></tr>
+          <tr><td>公众号</td><td class="mode">单独入口</td><td class="mode">—</td><td class="mode">接口写入草稿箱，一键复制排版</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="legend">
+      <span><span class="tag">自动填写</span> 上传素材、写文案，停在发布前</span>
+      <span><span class="tag assist">辅助模式</span> 打开页面、备好文案和素材，你粘贴后发布</span>
+    </div>
+  </section>
+
+  <section class="s-steps">
+    <div class="eyebrow">怎么用</div>
+    <h2>三步走完一次发布</h2>
+    <p class="hint">接入账号用平台官方页面扫码登录，软件不经手账号密码；之后每次发布都是一样的三步。</p>
+    <div class="steps">
+      <div class="step"><span class="n">01</span><h3>接入账号</h3><p>选平台、扫码登录。同平台多个号各自独立会话，可以同时在线。</p></div>
+      <div class="step"><span class="n">02</span><h3>填写内容</h3><p>拖入图片或视频，写标题正文话题；某个平台要改，切到它的标签页单独写。</p></div>
+      <div class="step"><span class="n">03</span><h3>一键填写</h3><p>后台依次打开各平台页面填好，列出发布记录，你去逐个点发布。</p></div>
+    </div>
+    <figure class="gif-wide">
+      <img class="shot" src="images/demo-01-compose.gif" alt="动图：打开草稿继续编辑，改标题，粘贴话题自动拆分">
+      <figcaption>改标题、整串粘贴话题，软件按空格和 # 自动拆成一个个标签。</figcaption>
+    </figure>
+  </section>
+
+  <section class="s-features">
+    <div class="eyebrow">功能</div>
+    <h2>用起来是这样</h2>
+    <p class="hint">下面的截图都来自演示数据，不是某个人的真实账号。</p>
+
+    <div class="feature">
+      <div class="copy">
+        <h3>账号看板：一眼看出谁能发</h3>
+        <p>每个平台一块，写着今日额度、在线和掉线数量。顶部「需要你处理」把掉线、即将定时、发布失败、待你点发布、未回复评论、断更这些事按紧急程度排好，点一条直达对应页面。</p>
+        <ul>
+          <li>不着急的提醒可以忽略 24 小时，条数同步减掉，随时恢复</li>
+          <li>另有发布日历：上周到未来两周每天发了什么，绿橙蓝红一眼区分</li>
+        </ul>
+      </div>
+      <figure>
+        <img class="shot" src="images/tutorial-01-accounts.png" alt="账号看板：平台卡片、今日额度、需要你处理的提醒">
+      </figure>
+    </div>
+
+    <div class="feature flip">
+      <div class="copy">
+        <h3>通用内容 + 分平台文案</h3>
+        <p>一份文案同步到所有平台；哪个平台要改，切到它的标签页打开独立文案，只影响这一个平台。</p>
+        <ul>
+          <li>按平台规则实时校验标题、正文字数、图片张数</li>
+          <li>同一个平台多个号，可以整组勾选或只勾其中一个</li>
+        </ul>
+      </div>
+      <figure>
+        <img class="shot tall" src="images/tutorial-03b-accounts-pick.png" alt="选账号面板：平台分组、单个账号勾选、掉线账号带红点">
+      </figure>
+    </div>
+
+    <div class="feature">
+      <div class="copy">
+        <h3>后台填写，不弹窗不抢焦点</h3>
+        <p>填写在账号自己的页面里后台进行，你可以继续用电脑。顶栏显示进度，随时暂停、继续或停止；不想填完的点停止，没开始的标为已停止，已经填好的保留。</p>
+        <ul>
+          <li>不同平台同时填写：图文最多 4 个、视频最多 3 个，可调</li>
+          <li>同平台多个号依次填写，默认错开 10 分钟</li>
+        </ul>
+      </div>
+      <figure>
+        <img class="shot" src="images/tutorial-05-records.png" alt="发布记录：按批次列出各平台进度与状态">
+      </figure>
+    </div>
+
+    <div class="feature flip">
+      <div class="copy">
+        <h3>发布记录：每个号填到哪一步</h3>
+        <p>点记录标题打开详情，每个账号一张卡片，带发布页预览图。填好后去平台点发布，回来点「检查是否已发布」，软件到作品管理页按标题核对，查到就标成发布成功。</p>
+        <ul>
+          <li>失败会写清原因，除了内容不完整，每条自动重试 1 次</li>
+          <li>「一键自动发布」会自己点发布并核对结果，失败的标成待你处理</li>
+        </ul>
+      </div>
+      <figure>
+        <img class="shot" src="images/demo-still-record-detail.png" alt="发布记录详情：每个账号的预览卡片、状态和操作按钮">
+      </figure>
+    </div>
+
+    <div class="feature">
+      <div class="copy">
+        <h3>草稿箱：没写完就存着</h3>
+        <p>内容没填完先保存，素材、文案、分平台内容和选中的账号都会留下来。下次打开草稿点「继续编辑」接着写，也可以勾多条草稿一次性排队发布。</p>
+        <ul>
+          <li>改了没保存就切页面或关窗口，会先问你要不要保存</li>
+          <li>用草稿发出去以后，这条草稿自动移出草稿箱</li>
+        </ul>
+      </div>
+      <figure>
+        <img class="shot" src="images/tutorial-06-drafts.png" alt="草稿箱：草稿列表、素材数、账号数、保存时间">
+      </figure>
+    </div>
+
+    <div class="feature flip">
+      <div class="copy">
+        <h3>公众号单独入口</h3>
+        <p>公众号不走发布页自动化，用接口把文章写进草稿箱，排版可以一键复制。设置里会显示本机公网 IP，方便在公众号后台加白名单。</p>
+        <ul>
+          <li>写好的文章在微信后台草稿箱里，手机上也能再看一遍</li>
+          <li>接口失效时通知中心会提醒，恢复后也会告诉你</li>
+        </ul>
+      </div>
+      <figure>
+        <img class="shot" src="images/tutorial-09-mp.png" alt="公众号页面：文章编辑与草稿列表">
+      </figure>
+    </div>
+
+    <div class="feature">
+      <div class="copy">
+        <h3>提醒与通知</h3>
+        <p>每 30 分钟巡检一次登录状态，掉线、待你点发布的任务、每批填写结果都会进通知中心；软件在后台时弹 Windows 通知，点一下回到对应页面。</p>
+        <ul>
+          <li>通知可以设成只提醒需要处理的、全部，或关闭</li>
+          <li>新版本弹窗会列出更新内容和网盘地址，3 天内不再重复提醒</li>
+        </ul>
+      </div>
+      <figure>
+        <img class="shot" src="images/tutorial-07-notifications.png" alt="通知中心：掉线、发布结果等提醒列表">
+      </figure>
+    </div>
+
+    <div class="feature flip">
+      <div class="copy">
+        <h3>设置：节奏由你定</h3>
+        <p>同时填写数量、同平台错开时间、记录保留多久、清空发布记录都在设置里。界面有五套配色，浅色三套深色两套，点一下立即生效，不用保存。</p>
+        <ul>
+          <li>同平台错开太短会提示风险，避免被当成批量操作</li>
+          <li>各平台账号页面保持平台原样，配色只影响软件界面</li>
+        </ul>
+      </div>
+      <figure>
+        <img class="shot" src="images/tutorial-08d-appearance.png" alt="设置里的界面配色：晨雾、宣纸、石墨、深海、夜幕">
+      </figure>
+    </div>
+  </section>
+
+  <section class="s-safe">
+    <div class="eyebrow">安全与合规</div>
+    <h2>怎么做的，为什么不容易出事</h2>
+    <div class="grid2">
+      <div class="principle"><b>最后一步由人点</b><span>默认「一键填写」只填到发布前，按不按发布是你自己决定；原创、AI 声明这类选项只提醒，不代勾。</span></div>
+      <div class="principle"><b>像人一样输入</b><span>用系统级的文本输入和剪贴板粘贴产生可信输入事件，不合成事件、不伪装浏览器指纹。</span></div>
+      <div class="principle"><b>不碰平台接口</b><span>不调平台内部写接口、不改请求，操作都发生在官方发布页面上，和手动操作走同一条路。</span></div>
+      <div class="principle"><b>节奏有间隔</b><span>不同平台并行、同平台多号错开，单个号有超时上限，一个号卡住不会拖住整批。</span></div>
+      <div class="principle"><b>账号密码不经手</b><span>用平台官方页面扫码登录，登录状态只存在本机；每个账号的会话互相隔离。</span></div>
+      <div class="principle"><b>数据留在本机</b><span>登录状态、草稿、发布记录只保存在本机数据目录，软件不上传账号数据。</span></div>
+    </div>
+  </section>
+
+  <section class="s-install">
+    <div class="eyebrow">使用条件</div>
+    <h2>安装与授权</h2>
+    <div class="meta">
+      <div><b>系统</b><span>Windows 10 / 11；另有 Mac 版（Apple 芯片 / Intel）</span></div>
+      <div><b>授权</b><span>卡密激活，一码对应一台电脑，激活后本机长期可用</span></div>
+      <div><b>安装包</b><span>约 150 MB，安装后自动检查更新，有新版本会弹窗说明</span></div>
+      <div><b>版本</b><span>当前 1.0.6，更新内容见「关于 → 检查更新」</span></div>
+    </div>
+    <p class="note">平台页面改版可能让某个平台的自动填写暂时失效。失效时发布页仍留在账号页面里，手动填完即可；恢复后会在更新说明里写清楚。</p>
+  </section>
+
+  <footer>
+    FanPost 取自 fan out：一份内容，扇出到多个平台。使用时请遵守各平台用户协议和社区规范，不要用来批量发垃圾内容或绕过平台安全验证。
+  </footer>
+</div>
