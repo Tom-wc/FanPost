@@ -155,6 +155,9 @@
   .feature { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 30px; align-items: center; padding-block: 26px; border-top: 1px dashed var(--line); }
   .feature:first-of-type { border-top: 0; }
   .feature.flip { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+  .feature.wide { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .feature.wide .copy ul { columns: 2; column-gap: 28px; }
+  .feature.wide li { break-inside: avoid; }
   .feature.flip .copy { order: 2; }
   .feature p { margin: 0 0 10px; color: var(--muted); font-size: 15px; }
   .feature ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14.5px; }
@@ -202,6 +205,7 @@
   footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
 
   @media (max-width: 860px) {
+    .feature.wide .copy ul { columns: 1; }
     .hero { grid-template-columns: minmax(0, 1fr); gap: 26px; padding-block: 36px 30px; }
     .steps { grid-template-columns: minmax(0, 1fr); }
     .feature, .feature.flip { grid-template-columns: minmax(0, 1fr); gap: 16px; }
@@ -282,6 +286,8 @@
       align-items: center;
     }
     .feature.flip { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); }
+    .feature.wide { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .feature.wide .shot { max-height: none; width: 100%; }
     .feature .copy { order: 0; }
     .feature.flip .copy { order: 2; }
     .feature p { font-size: 9.5pt; margin-bottom: 6px; }
@@ -311,7 +317,7 @@
 
   <header class="hero">
     <div>
-      <div class="eyebrow">FanPost · 浪叉多平台发布助手 · 1.0.7</div>
+      <div class="eyebrow">FanPost · 浪叉多平台发布助手 · 1.0.8</div>
       <h1>一份图文或视频<br>填进 <em>11 个平台</em>的后台</h1>
       <p class="lede">Windows 桌面软件。内容在账号自己的官方后台里自动填好，最后一步由你亲手点发布，不用为每个平台重复复制粘贴。</p>
       <div class="facts">
@@ -491,31 +497,41 @@
       </figure>
     </div>
 
-    <div class="feature">
+    <div class="feature wide">
       <div class="copy">
         <h3>账号环境：每号独立 IP、独立设备</h3>
-        <p>每个号有自己固定的一台设备（显卡、屏幕、CPU），时区跟随出口 IP。同平台多个号可以各绑一条代理，各用各的网络。</p>
+        <p>每个号有自己固定的一台设备（显卡、屏幕、CPU），时区跟随出口 IP。同平台多个号可以各绑一条代理，各用各的网络；每个平台可以留一个号走本机网络。</p>
         <ul>
-          <li>贴代理商的提取链接一键取回，或直接粘贴，批量按顺序分配</li>
+          <li>贴代理商的提取链接一键取回，或直接粘贴，常见格式都认，批量按顺序分配</li>
+          <li>socks5 / http 都支持，账号密码和白名单两种验证都行，弹窗里直接复制本机公网 IP 去加白名单</li>
           <li>绑好马上测出口 IP 和归属地，表格带稳定性统计，可按平台、状态筛选</li>
           <li>每 30 分钟自动巡检：代理断了、IP 变了、同平台撞 IP、本机公网 IP 变了都会通知</li>
-          <li>没有代理的，页面上有注册入口</li>
+          <li>基础版每平台一个号，页面自动简化，一般不用配；没有代理的，绑代理弹窗里有注册入口</li>
         </ul>
       </div>
       <figure>
-        <table class="env-mock">
-          <thead><tr><th>账号</th><th>状态</th><th>出口 IP</th><th>稳定性</th></tr></thead>
-          <tbody>
-            <tr><td>小红书 · 示例号 A</td><td><span class="tag ok">正常</span></td><td>203.0.113.42 · 江苏</td><td>100% · 380ms</td></tr>
-            <tr><td>小红书 · 示例号 B</td><td><span class="tag ok">正常</span></td><td>203.0.113.57 · 浙江</td><td>98% · 420ms</td></tr>
-            <tr><td>抖音 · 示例号 C</td><td><span class="tag warn">IP 变过</span></td><td>203.0.113.88 · 广东</td><td>92% · 610ms</td></tr>
-            <tr><td>B站 · 示例号 D</td><td><span class="tag">本机网络</span></td><td>—</td><td>—</td></tr>
-          </tbody>
-        </table>
+        <img class="shot" src="images/tutorial-08e-env.png" alt="账号环境页：发布前提醒开关、状态筛选、批量操作、账号表格">
+        <figcaption>① 发布前提醒按平台开关　② 按状态筛选　③ 勾选后批量操作　④ 每个号的网络状态　⑤ 稳定性统计　⑥ 单个号绑代理、测出口</figcaption>
       </figure>
     </div>
 
     <div class="feature flip">
+      <div class="copy">
+        <h3>绑代理：贴链接或粘贴，一步测通</h3>
+        <p>点「绑代理」打开弹窗，代理商的提取链接贴进来点「提取」，或者直接粘贴代理地址，点「保存并测试」就绑好并测完出口。</p>
+        <ul>
+          <li>常见格式都认：socks5://、http://、IP:端口:账号:密码、代理商导出的各种写法</li>
+          <li>白名单验证的，弹窗里直接复制本机公网 IP 去代理商后台添加</li>
+          <li>批量绑时一行一条，按勾选顺序分配，弹窗上方写明顺序</li>
+        </ul>
+      </div>
+      <figure>
+        <img class="shot" src="images/tutorial-08f-env-proxy.png" alt="绑代理弹窗：注册入口、提取链接、代理输入框、本机公网 IP、保存并测试">
+        <figcaption>① 没有代理时的注册入口　② 提取链接　③ 代理（可直接粘贴）　④ 本机公网 IP，一键复制　⑤ 保存并测试</figcaption>
+      </figure>
+    </div>
+
+    <div class="feature">
       <div class="copy">
         <h3>发布前检查：只提醒，不拦截</h3>
         <p>敏感词、小红书站外信息和推广语气、每日次数、照搬比例、账号环境，统一列在发布前检查里。点发布时合并成一个确认框，发不发由你决定。</p>
@@ -529,12 +545,12 @@
           <b>3 处提醒，确定继续吗？</b>
           <p>小红书 · 正文含「小程序」，平台可能限流或拦截，建议改掉</p>
           <p>示例号 B 今天已填写 5 次，每天最多 5 次</p>
-          <p>B站 · 示例号 D 和「示例号 E」都走本机网络，建议给其中一个绑独立 IP</p>
+          <p>抖音 · 示例号 F 和「示例号 G」都走本机网络，建议给其中一个绑独立 IP</p>
         </div>
       </figure>
     </div>
 
-    <div class="feature">
+    <div class="feature flip">
       <div class="copy">
         <h3>提醒与通知</h3>
         <p>每 30 分钟巡检一次登录状态，掉线、待你点发布的任务、每批填写结果都会进通知中心；软件在后台时弹 Windows 通知，点一下回到对应页面。</p>
@@ -548,13 +564,14 @@
       </figure>
     </div>
 
-    <div class="feature flip">
+    <div class="feature">
       <div class="copy">
         <h3>设置：节奏由你定</h3>
         <p>同时填写数量、同平台错开时间、记录保留多久、清空发布记录都在设置里。界面有五套配色，浅色三套深色两套，点一下立即生效，不用保存。</p>
         <ul>
           <li>同平台错开太短会提示风险，避免被当成批量操作</li>
           <li>各平台账号页面保持平台原样，配色只影响软件界面</li>
+          <li>「本机 IP」显示公网 IP，一键复制，填公众号和代理商白名单都用它；IP 变了会发通知</li>
         </ul>
       </div>
       <figure>
@@ -583,7 +600,7 @@
       <div><b>系统</b><span>Windows 10 / 11；另有 Mac 版（Apple 芯片 / Intel）</span></div>
       <div><b>授权</b><span>卡密激活，一码对应一台电脑，激活后本机长期可用</span></div>
       <div><b>安装包</b><span>约 150 MB，安装后自动检查更新，有新版本会弹窗说明</span></div>
-      <div><b>版本</b><span>当前 1.0.7，更新内容见「关于 → 检查更新」</span></div>
+      <div><b>版本</b><span>当前 1.0.8，更新内容见「关于 → 检查更新」</span></div>
     </div>
     <p class="note">平台页面改版可能让某个平台的自动填写暂时失效。失效时发布页仍留在账号页面里，手动填完即可；恢复后会在更新说明里写清楚。</p>
   </section>
@@ -599,7 +616,7 @@
         </thead>
         <tbody>
           <tr><td><b>基础版</b></td><td>1 个</td><td class="num">¥298</td><td class="num">¥58</td><td class="mode">个人自媒体</td></tr>
-          <tr><td><b>工作室版</b></td><td>10 个</td><td class="num">¥2,888</td><td class="num">¥498</td><td class="mode">团队 / 工作室</td></tr>
+          <tr><td><b>工作室版</b></td><td>10 个</td><td class="num">¥2,888</td><td class="num">¥498</td><td class="mode">团队 / 工作室，多号可配独立 IP</td></tr>
           <tr><td>体验卡</td><td>1 个</td><td colspan="2" class="mode">激活后 24 小时可用，每台电脑限一次，联系客服领取</td><td class="mode">先试再买</td></tr>
         </tbody>
       </table>
