@@ -267,11 +267,33 @@ export function timezoneForRegion(region: string | undefined) {
   return TZ_BY_REGION.find(([re]) => re.test(region))?.[1];
 }
 
-export function preflightIssues(input: { accountId: string; platform: Platform; envs: Record<string, AccountEnv>; requireProxy: RequireProxyMap; platformOf: (id: string) => Platform | undefined; nameOf: (id: string) => string }): EnvIssue[] {
+interface PreflightInput {
+  accountId: string;
+  platform: Platform;
+  envs: Record<string, AccountEnv>;
+  requireProxy: RequireProxyMap;
+  platformOf: (id: string) => Platform | undefined;
+  nameOf: (id: string) => string;
+  accountIds?: string[];
+}
+
+export function localPeers(input: Pick<PreflightInput, "accountId" | "platform" | "envs" | "platformOf"> & { accountIds: string[] }): string[] {
+  return input.accountIds.filter((id) => id !== input.accountId && input.platformOf(id) === input.platform && !input.envs[id]?.proxy);
+}
+
+function localIssue(input: PreflightInput): EnvIssue[] {
+  if (!requiresProxy(input.requireProxy, input.platform)) return [];
+  if (!input.accountIds) return envIssues({ env: { seed: 0 }, requireProxy: true });
+  const peers = localPeers({ ...input, accountIds: input.accountIds });
+  if (!peers.length) return [];
+  return [{ level: "warn", text: "和「" + peers.map(input.nameOf).join("、") + "」都走本机网络，同平台多号同一个 IP 容易被关联。给其中一个绑独立 IP 就行，可到「设置 → 账号环境」" }];
+}
+
+export function preflightIssues(input: PreflightInput): EnvIssue[] {
   const env = input.envs[input.accountId] || { seed: 0 };
-  const required = requiresProxy(input.requireProxy, input.platform);
-  const issues = envIssues({ env, requireProxy: required });
-  if (env.exit?.error || !env.proxy) return issues;
+  if (!env.proxy) return localIssue(input);
+  const issues = envIssues({ env, requireProxy: false });
+  if (env.exit?.error) return issues;
   const clash = sharedExitIps(input.envs, input.platformOf).find((g) => g.platform === input.platform && g.accountIds.includes(input.accountId));
   if (!clash) return issues;
   const others = clash.accountIds.filter((id) => id !== input.accountId).map(input.nameOf);

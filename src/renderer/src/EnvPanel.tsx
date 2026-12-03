@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, Input, Modal, Popconfirm, Progress, Select, Space, Switch, Table, Tag, Tooltip, Typography, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { Account, AppData, Platform } from "../../shared/types";
-import { ENV_STATUS_LABELS, envStatus, fingerprintFor, parseProxy, requiresProxy, type EnvStatus } from "../../shared/account-env";
+import { ENV_STATUS_LABELS, envStatus, fingerprintFor, localPeers, parseProxy, requiresProxy, type EnvStatus } from "../../shared/account-env";
 import { platformMap, platforms } from "../../shared/platforms";
 import { accountLabel } from "../../shared/accounts";
 import type { EnvProgress, EnvState } from "../../main/env-ipc";
@@ -48,11 +48,14 @@ const gpuShort = (renderer: string) => renderer.replace(/^ANGLE \([^,]+, /, "").
 
 function buildRows(accounts: Account[], state: EnvState): Row[] {
   const sharedIds = new Set(state.shared.flatMap((g) => g.accountIds));
+  const accountIds = accounts.map((a) => a.id);
+  const platformOf = (id: string) => accounts.find((a) => a.id === id)?.platform;
   return accounts.map((account) => {
     const env = state.accounts[account.id];
     const fp = env?.seed ? fingerprintFor(env.seed) : undefined;
     const exit = env?.exit;
-    const status = envStatus({ env: env && { seed: env.seed, exit: env.exit, ...(env.proxy ? { proxy: { ...env.proxy } } : {}) }, required: requiresProxy(state.requireProxy, account.platform), shared: sharedIds.has(account.id) });
+    const crowded = requiresProxy(state.requireProxy, account.platform) && localPeers({ accountId: account.id, platform: account.platform, envs: state.accounts, platformOf, accountIds }).length > 0;
+    const status = envStatus({ env: env && { seed: env.seed, exit: env.exit, ...(env.proxy ? { proxy: { ...env.proxy } } : {}) }, required: crowded, shared: sharedIds.has(account.id) });
     return {
       account,
       status,
@@ -144,7 +147,7 @@ function RequireSwitches({ state, counts, onChange }: { state: EnvState; counts:
   if (!list.length) return null;
   return (
     <div className="env-require">
-      <span className="muted">没绑独立 IP 时发布前提醒：</span>
+      <span className="muted">同平台两个以上的号都走本机网络时发布前提醒：</span>
       {list.map((p) => (
         <label key={p.id} className="env-require-item">
           <PlatformLogo platform={p.id} />

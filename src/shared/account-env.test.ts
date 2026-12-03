@@ -6,6 +6,7 @@ import {
   normalizeRequireProxy,
   preflightIssues,
   fingerprintFor,
+  localPeers,
   normalizeEnv,
   parseProxy,
   parseProxyLines,
@@ -150,6 +151,25 @@ test("preflightIssues follows the per-platform requirement", () => {
 test("preflightIssues does not flag accounts on the local network as sharing an ip", () => {
   const envs: Record<string, AccountEnv> = { a: { seed: 1, exit: { ip: "9.9.9.9", checkedAt: "" } }, b: { seed: 2, exit: { ip: "9.9.9.9", checkedAt: "" } } };
   assert.deepEqual(preflightIssues({ accountId: "a", platform: "douyin", envs, requireProxy: {}, platformOf: () => "douyin", nameOf: (id) => id }), []);
+});
+
+test("one account per platform may stay on the local network without a reminder", () => {
+  const proxy = { scheme: "socks5" as const, host: "127.0.0.1", port: 10808 };
+  const envs: Record<string, AccountEnv> = { a: { seed: 1 }, b: { seed: 2, proxy, exit: { ip: "9.9.9.9", checkedAt: "" } } };
+  const base = { platform: "xiaohongshu" as const, envs, requireProxy: { xiaohongshu: true }, platformOf: () => "xiaohongshu" as const, nameOf: (id: string) => "号" + id, accountIds: ["a", "b"] };
+  assert.deepEqual(localPeers({ ...base, accountId: "a" }), []);
+  assert.deepEqual(preflightIssues({ ...base, accountId: "a" }), []);
+});
+
+test("two accounts of one platform on the local network get a reminder naming the other", () => {
+  const envs: Record<string, AccountEnv> = { a: { seed: 1 } };
+  const platformOf = (id: string) => (id === "z" ? ("douyin" as const) : ("xiaohongshu" as const));
+  const base = { platform: "xiaohongshu" as const, envs, requireProxy: { xiaohongshu: true }, platformOf, nameOf: (id: string) => "号" + id, accountIds: ["a", "c", "z"] };
+  assert.deepEqual(localPeers({ ...base, accountId: "a" }), ["c"]);
+  const issues = preflightIssues({ ...base, accountId: "a" });
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].level, "warn");
+  assert.match(issues[0].text, /号c/);
 });
 
 test("normalizeRequireProxy migrates the old single switch", () => {

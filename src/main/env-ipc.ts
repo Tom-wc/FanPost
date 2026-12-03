@@ -137,5 +137,6 @@ export async function preflightEnv(envs: AccountEnvs, account: Account, all: Acc
     requireProxy: envs.requireProxy,
     platformOf: (id) => all.find((a) => a.id === id)?.platform,
     nameOf: (id) => all.find((a) => a.id === id)?.name || id,
+    accountIds: all.map((a) => a.id),
   });
 }
