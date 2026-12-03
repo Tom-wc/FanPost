@@ -57,7 +57,7 @@ export function MpEditor({ initial, draft, setData, onSaved, guard }: Props) {
   const setHtml = (html: string) => setA((x) => ({ ...x, html, ...fromHtml(html) }));
   const rules = checkMpArticle(a);
   const safetyItems = safety.rules ? reviewMp(safety.rules, { title: a.title, description: a.text, declaration: mpDeclaration(a.repost), source: a.source }) : [];
-  const issues = [...rules.map((r) => ({ level: r.level === "error" ? "bad" : "warn", text: r.text })), ...safetyItems.map((s) => ({ level: s.level === "block" ? "bad" : "warn", text: s.text }))];
+  const issues = [...rules.map((r) => ({ level: r.level === "error" ? "bad" : "warn", text: r.text })), ...safetyItems.map((s) => ({ level: "warn", text: s.text }))];
   const blocking = issues.filter((i) => i.level === "bad");
   const warns = issues.filter((i) => i.level === "warn");
   const saveLocal = async () => {

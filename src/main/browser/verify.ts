@@ -1,6 +1,7 @@
 import type { WebContents } from "electron";
 import type { Platform } from "../../shared/types";
 import { platformMap } from "../../shared/platforms";
+import { auditReasonFrom } from "../../shared/publish-audit";
 import { backendTitleCandidates } from "../publish-verification";
 import { writeBrowserLog } from "../log-bus";
 import { sleep } from "./cdp";
@@ -29,7 +30,29 @@ const SNAPSHOT =
 
 const normalize = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
-export type VerifyResult = { ok: boolean; url: string; reason?: string };
+export type AuditState = "rejected" | "reviewing";
+export type VerifyResult = { ok: boolean; url: string; reason?: string; audit?: { state: AuditState; reason: string } };
+
+const XHS_AUDIT_WAIT_MS = 3000;
+
+const xhsCardState = (titles: string[]) =>
+  "(()=>{const want=" + JSON.stringify(titles) + ";const card=[...document.querySelectorAll('.note-card')].find(c=>{const t=(c.querySelector('.note-card__title')?.textContent||'').trim();return want.some(w=>t.includes(w))});if(!card)return'';return [...card.querySelectorAll('.note-card__tag')].map(e=>(e.textContent||'').trim()).join(' ')})()";
+
+const xhsOpenAudit = (titles: string[]) =>
+  "(()=>{const want=" + JSON.stringify(titles) + ";const card=[...document.querySelectorAll('.note-card')].find(c=>{const t=(c.querySelector('.note-card__title')?.textContent||'').trim();return want.some(w=>t.includes(w))});const link=card&&card.querySelector('.note-card__audit-link');if(!link)return false;link.click();return true})()";
+
+const XHS_AUDIT_TEXT = "(()=>{const box=[...document.querySelectorAll('[role=dialog],[class*=modal],[class*=drawer]')].find(e=>(e.innerText||'').includes('笔记审核详情'));const text=box?box.innerText:'';document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return text})()";
+
+async function xhsAudit(wc: WebContents, titles: string[]): Promise<VerifyResult["audit"]> {
+  const tags = String(await wc.executeJavaScript(xhsCardState(titles)).catch(() => ""));
+  if (tags.includes("审核中")) return { state: "reviewing", reason: "平台审核中" };
+  if (!/未通过|违规|限流/.test(tags)) return undefined;
+  const opened = await wc.executeJavaScript(xhsOpenAudit(titles)).catch(() => false);
+  if (!opened) return { state: "rejected", reason: "笔记审核未通过" };
+  await sleep(XHS_AUDIT_WAIT_MS);
+  const text = String(await wc.executeJavaScript(XHS_AUDIT_TEXT).catch(() => ""));
+  return { state: "rejected", reason: auditReasonFrom(text) || "笔记审核未通过" };
+}
 
 async function openManager(wc: WebContents, platform: Platform, managerUrl: string) {
   await wc.loadURL(managerUrl).catch(ignoreAborted);
@@ -85,7 +108,9 @@ export async function verifyPublishedTitle(wc: WebContents, platform: Platform, 
       const text = normalize(snapshot.text);
       if (rawExpected.some((value) => snapshot.text.includes(value)) || expected.some((value) => text.includes(value))) {
         await writeBrowserLog("backend-title-verified " + JSON.stringify({ platform, title: target, url: snapshot.url, source: "manager-dom" }));
-        return { ok: true, url: snapshot.url };
+        const audit = platform === "xiaohongshu" ? await xhsAudit(wc, rawExpected) : undefined;
+        if (audit) await writeBrowserLog("backend-audit " + JSON.stringify({ platform, title: target, audit }));
+        return { ok: true, url: snapshot.url, ...(audit ? { audit } : {}) };
       }
       await sleep(3000);
     }

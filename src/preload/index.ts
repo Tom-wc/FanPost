@@ -47,6 +47,27 @@ contextBridge.exposeInMainWorld("fanpost", {
   mpRemove: (id: string) => ipcRenderer.invoke("mp:remove", id),
   mpImport: (kind: "url" | "doc", arg?: string) => ipcRenderer.invoke("mp:import", kind, arg),
   getIp: (force?: boolean) => ipcRenderer.invoke("net:ip", force === true),
+  getEnvs: () => ipcRenderer.invoke("env:get"),
+  setEnvProxy: (id: string, proxy: unknown, keepPassword?: boolean) => ipcRenderer.invoke("env:set-proxy", id, proxy, keepPassword === true),
+  bulkEnvProxy: (ids: string[], text: string) => ipcRenderer.invoke("env:bulk-proxy", ids, text),
+  checkEnvExit: (id: string) => ipcRenderer.invoke("env:check-exit", id),
+  preflightEnv: (ids: string[]) => ipcRenderer.invoke("env:preflight", ids),
+  extractProxies: (url: string) => ipcRenderer.invoke("env:extract", url),
+  checkEnvMany: (ids: string[]) => ipcRenderer.invoke("env:check-many", ids),
+  clearEnvMany: (ids: string[]) => ipcRenderer.invoke("env:clear-many", ids),
+  regenerateEnvMany: (ids: string[]) => ipcRenderer.invoke("env:regenerate-many", ids),
+  onEnvProgress: (callback: (p: { done: number; total: number; finished: boolean }) => void) => {
+    const listener = (_e: unknown, p: { done: number; total: number; finished: boolean }) => callback(p);
+    ipcRenderer.on("env:progress", listener);
+    return () => ipcRenderer.removeListener("env:progress", listener);
+  },
+  regenerateEnv: (id: string) => ipcRenderer.invoke("env:regenerate", id),
+  setRequireProxy: (platform: string, value: boolean) => ipcRenderer.invoke("env:require-proxy", platform, value),
+  onEnvChanged: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on("env:changed", listener);
+    return () => ipcRenderer.removeListener("env:changed", listener);
+  },
   mpCopy: (a: unknown) => ipcRenderer.invoke("mp:copy", a),
   onMpProgress: (callback: (text: string) => void) => {
     const listener = (_e: unknown, text: string) => callback(text);

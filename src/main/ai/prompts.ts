@@ -16,7 +16,7 @@ const BASE = "你是中文自媒体编辑。只输出可以直接粘贴使用的
 const STYLE: Partial<Record<Platform, string>> = {
   douyin: "口语、短句、节奏快，开头一句就抓人，避免书面语。",
   kuaishou: "口语、接地气、像和老铁聊天，句子短。",
-  xiaohongshu: "第一人称分享感，多用具体细节和真实体验，可以适度用 emoji，分段短。",
+  xiaohongshu: "第一人称分享感，多用具体细节和真实体验，可以适度用 emoji，分段短。不写网址、域名、公众号、小程序、『搜某某』口令和任何联系方式，不点名推荐具体产品或工具，不用『免费、免注册、必备、神器、强烈推荐、安利』这类广告词，写成自己的经历和做法。",
   toutiao: "信息密度高，事实和结论前置，少用感叹号。",
   zhihu: "理性、讲逻辑，先给结论再给理由，不用营销腔。",
   baijiahao: "新闻化表达，客观陈述，避免主观夸张。",
@@ -49,7 +49,7 @@ export function buildPrompt(action: AiAction, ctx: PromptContext): ChatMessage[]
       ];
     case "expand":
       return [
-        { role: "system", content: BASE + "在不编造事实的前提下补充细节和例子，篇幅约为原文的 1.5 倍，保持段落。" },
+        { role: "system", content: BASE + "在不编造事实的前提下补充细节和例子，篇幅约为原文的 1.5 倍，保持段落。" + (style ? "风格要求：" + style : "") },
         { role: "user", content: "扩写下面这段文案：\n\n" + ctx.text },
       ];
     case "shorten":

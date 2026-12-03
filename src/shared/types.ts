@@ -142,7 +142,8 @@ export type NotificationKind =
   | "manual_required"
   | "batch_done"
   | "check_result"
-  | "mp_health";
+  | "mp_health"
+  | "env_health";
 export interface AppNotification {
   id: string;
   level: NotificationLevel;

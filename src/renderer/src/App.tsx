@@ -95,6 +95,10 @@ function Main({ themeId, setThemeId }: { themeId: ThemeId; setThemeId: (id: Them
     setPage(next);
     return true;
   };
+  const [envEntry, setEnvEntry] = useState(0);
+  const openEnvSettings = async () => {
+    if (await go("settings")) setEnvEntry(Date.now());
+  };
   const [draftsNonce, setDraftsNonce] = useState(0);
   const goRecords = async (type: ContentType) => {
     lastSection[type] = "records";
@@ -356,7 +360,7 @@ function Main({ themeId, setThemeId }: { themeId: ThemeId; setThemeId: (id: Them
           ) : page === "growth" ? (
             <GrowthPage data={data} setData={setData} onGoAccounts={() => void go("accounts")} onGoDrafts={(t) => void goDrafts(t)} onGoSettings={() => void go("settings")} />
           ) : page === "settings" ? (
-            <SettingsPage data={data} setData={setData} guard={guard} onGoLead={() => void go("growth")} themeId={themeId} setThemeId={setThemeId} />
+            <SettingsPage data={data} setData={setData} guard={guard} onGoLead={() => void go("growth")} envEntry={envEntry} themeId={themeId} setThemeId={setThemeId} />
           ) : page === "about" ? (
             <AboutPage />
           ) : (
@@ -371,7 +375,7 @@ function Main({ themeId, setThemeId }: { themeId: ThemeId; setThemeId: (id: Them
       <TutorialHost onOverlay={overlay("tutorial")} />
       {leave.modal}
       <MissedSchedules />
-      <NotificationCenter open={notifyOpen} onClose={() => setNotifyOpen(false)} data={data} setData={setData} onShowAccount={showAccount} onOpenTask={openTask} onOpenTasks={openTasks} />
+      <NotificationCenter open={notifyOpen} onClose={() => setNotifyOpen(false)} data={data} setData={setData} onShowAccount={showAccount} onOpenTask={openTask} onOpenTasks={openTasks} onOpenEnv={() => void openEnvSettings()} />
       <Modal
         title={null}
         width={820}

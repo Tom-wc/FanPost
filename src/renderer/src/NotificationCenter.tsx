@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Badge, Button, Drawer, Empty, List, Popconfirm, Segmented, Space, Tag, Typography, message } from "antd";
 import {
   BellOutlined,
@@ -8,7 +8,8 @@ import {
   InfoCircleOutlined,
   SyncOutlined,
 } from "@ant-design/icons";
-import type { AppData, AppNotification, PublishTask } from "../../shared/types";
+import type { Account, AppData, AppNotification, PublishTask } from "../../shared/types";
+import type { AlertKind, EnvAlert } from "../../shared/env-health";
 import { PlatformLogo } from "./PlatformLogo";
 import { accountWho } from "../../shared/accounts";
 import { splitCheck } from "../../shared/content-check";
@@ -16,6 +17,22 @@ import { CheckBadge } from "./TaskMessage";
 import { taskBucket } from "../../shared/task-outcome";
 
 type Filter = "todo" | "all" | "unread";
+const ENV_ALERT_LABELS: Record<AlertKind, string> = { error: "代理连不上", shared: "同平台同 IP", moved: "IP 变了" };
+
+function useEnvAlerts(open: boolean, accounts: Account[]) {
+  const [alerts, setAlerts] = useState<Record<string, EnvAlert>>({});
+  useEffect(() => {
+    const load = () =>
+      window.fanpost
+        .getEnvs()
+        .then((s) => setAlerts(Object.fromEntries(Object.entries(s.accounts).flatMap(([id, e]) => (e.alert ? [[id, e.alert]] : [])))))
+        .catch(() => setAlerts({}));
+    void load();
+    return window.fanpost.onEnvChanged(() => void load());
+  }, [open]);
+  return accounts.flatMap((account) => (alerts[account.id] ? [{ account, alert: alerts[account.id] }] : []));
+}
+
 const levelIcon = {
   success: <CheckCircleOutlined className="lv-success" />,
   error: <CloseCircleOutlined className="lv-error" />,
@@ -24,10 +41,12 @@ const levelIcon = {
 };
 
 export function NotificationBell({ data, onOpen }: { data: AppData; onOpen: () => void }) {
+  const envTodo = useEnvAlerts(true, data.accounts).length;
   const unread = data.notifications.filter((n) => !n.read).length;
   const todo =
     data.accounts.filter((a) => a.loginStatus === "logged_out").length +
-    data.tasks.filter((t) => t.status === "manual_required").length;
+    data.tasks.filter((t) => t.status === "manual_required").length +
+    envTodo;
   return (
     <button className={"rail-item bell" + (todo ? " has-todo" : "")} onClick={onOpen} aria-label={"通知中心，未读 " + unread + "，待办 " + todo}>
       <Badge count={unread} overflowCount={99} size="small" offset={[4, -2]}>
@@ -46,6 +65,7 @@ export function NotificationCenter({
   onShowAccount,
   onOpenTask,
   onOpenTasks,
+  onOpenEnv,
 }: {
   open: boolean;
   onClose: () => void;
@@ -54,7 +74,9 @@ export function NotificationCenter({
   onShowAccount: (accountId: string) => void;
   onOpenTask: (task: PublishTask) => Promise<void>;
   onOpenTasks: (list: PublishTask[], published?: boolean) => Promise<void>;
+  onOpenEnv: () => void;
 }) {
+  const envAlerts = useEnvAlerts(open, data.accounts);
   const [filter, setFilter] = useState<Filter>("todo"),
     [patrolling, setPatrolling] = useState(false),
     [checking, setChecking] = useState<string>();
@@ -122,13 +144,33 @@ export function NotificationCenter({
         value={filter}
         onChange={(v) => setFilter(v as Filter)}
         options={[
-          { value: "todo", label: "待处理 " + (offline.length + manual.length) },
+          { value: "todo", label: "待处理 " + (offline.length + manual.length + envAlerts.length) },
           { value: "unread", label: "未读 " + data.notifications.filter((n) => !n.read).length },
           { value: "all", label: "全部" },
         ]}
       />
       {filter === "todo" ? (
         <div className="todo-panel">
+          {envAlerts.length > 0 && (
+            <div className="todo-section">
+              <div className="todo-head">
+                <b>账号网络 {envAlerts.length}</b>
+                <Button size="small" type="primary" onClick={() => { onOpenEnv(); onClose(); }}>
+                  去处理
+                </Button>
+              </div>
+              <Typography.Text type="secondary" className="todo-note">
+                每 30 分钟自动测一遍绑了代理的号，问题解决后这里会自动消失。
+              </Typography.Text>
+              {envAlerts.map(({ account, alert }) => (
+                <div className="todo-item" key={account.id}>
+                  <PlatformLogo platform={account.platform} />
+                  <span>{accountWho(account)}</span>
+                  <Tag color={alert.kind === "error" ? "error" : "warning"}>{ENV_ALERT_LABELS[alert.kind]}</Tag>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="todo-section">
             <div className="todo-head">
               <b>账号登录状态</b>
@@ -241,6 +283,8 @@ export function NotificationCenter({
               actions={
                 n.accountId && n.kind === "account_offline" && n.level === "error"
                   ? [<Button key="go" size="small" type="link" onClick={() => { onShowAccount(n.accountId!); onClose(); }}>去登录</Button>]
+                  : n.kind === "env_health" && n.level !== "success"
+                    ? [<Button key="env" size="small" type="link" onClick={() => { onOpenEnv(); onClose(); }}>去处理</Button>]
                   : failedTask(n)
                     ? [<Button key="open" size="small" type="link" onClick={() => { void onOpenTask(failedTask(n)!); onClose(); }}>打开发布页看原因</Button>]
                     : undefined

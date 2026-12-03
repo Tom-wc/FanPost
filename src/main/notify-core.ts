@@ -65,7 +65,7 @@ const NEEDS_YOU = /登录|验证|失败|未完成|未设置成功|未生效|未�
 export function wantsSystemToast(mode: SystemNotifyMode, input: Pick<NotificationInput, "level" | "kind" | "message">, explicit?: boolean) {
   if (mode === "off" || explicit === false) return false;
   if (mode === "all") return explicit ?? input.level !== "info";
-  if (input.kind === "publish_failed" || input.kind === "account_offline" || input.kind === "batch_done" || input.kind === "mp_health") return input.level !== "success";
+  if (input.kind === "publish_failed" || input.kind === "account_offline" || input.kind === "batch_done" || input.kind === "mp_health" || input.kind === "env_health") return input.level !== "success";
   if (input.kind === "manual_required") return NEEDS_YOU.test(input.message);
   return false;
 }

@@ -1,0 +1,298 @@
+import { useEffect, useMemo, useState } from "react";
+import { Button, Input, Modal, Popconfirm, Progress, Select, Space, Switch, Table, Tag, Tooltip, Typography, message } from "antd";
+import type { ColumnsType } from "antd/es/table";
+import type { Account, AppData, Platform } from "../../shared/types";
+import { ENV_STATUS_LABELS, envStatus, fingerprintFor, parseProxy, requiresProxy, type EnvStatus } from "../../shared/account-env";
+import { platformMap, platforms } from "../../shared/platforms";
+import { accountLabel } from "../../shared/accounts";
+import type { EnvProgress, EnvState } from "../../main/env-ipc";
+import { PlatformLogo } from "./PlatformLogo";
+import { healthStats, type HealthStats } from "../../shared/env-health";
+import { PromoSlotView } from "./Promo";
+import { HelpLink } from "./Tutorial";
+
+const errText = (e: unknown) =>
+  String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+
+const PROXY_HINT = "支持 socks5://账号:密码@IP:端口、http://IP:端口、IP:端口:账号:密码";
+const PAGE_SIZE = 20;
+const STATUS_ORDER: EnvStatus[] = ["missing", "error", "shared", "moved", "unchecked", "ok", "direct"];
+const STATUS_COLORS: Record<EnvStatus, string> = { missing: "red", error: "red", shared: "orange", moved: "gold", unchecked: "default", ok: "green", direct: "default" };
+
+interface Row {
+  account: Account;
+  status: EnvStatus;
+  proxyLabel: string;
+  exitText: string;
+  device: string;
+  error?: string;
+  health?: HealthStats;
+}
+
+const SHAKY_RATE = 0.9;
+
+function StabilityCell({ health }: { health?: HealthStats }) {
+  if (!health?.total) return <span className="muted">—</span>;
+  const pct = Math.round(health.okRate * 100);
+  const tip = "最近 " + health.total + " 次检测成功 " + pct + "%" + (health.avgMs ? "，平均 " + health.avgMs + " ms" : "") + (health.failStreak ? "，已连续失败 " + health.failStreak + " 次" : "");
+  return (
+    <Tooltip title={tip}>
+      <span className={"env-cell num" + (health.okRate < SHAKY_RATE || health.failStreak ? " setting-warn" : "")}>
+        {pct}%{health.avgMs ? " · " + health.avgMs + "ms" : ""}
+      </span>
+    </Tooltip>
+  );
+}
+
+const gpuShort = (renderer: string) => renderer.replace(/^ANGLE \([^,]+, /, "").replace(/ \(0x.*$/, "").replace(/^(NVIDIA|AMD|Intel\(R\)) /, "");
+
+function buildRows(accounts: Account[], state: EnvState): Row[] {
+  const sharedIds = new Set(state.shared.flatMap((g) => g.accountIds));
+  return accounts.map((account) => {
+    const env = state.accounts[account.id];
+    const fp = env?.seed ? fingerprintFor(env.seed) : undefined;
+    const exit = env?.exit;
+    const status = envStatus({ env: env && { seed: env.seed, exit: env.exit, ...(env.proxy ? { proxy: { ...env.proxy } } : {}) }, required: requiresProxy(state.requireProxy, account.platform), shared: sharedIds.has(account.id) });
+    return {
+      account,
+      status,
+      proxyLabel: env?.proxy?.label || "本机网络",
+      exitText: exit?.ip ? exit.ip + (exit.region ? " · " + exit.region.replace(/^中国 /, "") : "") : "",
+      device: fp ? fp.cores + "核 " + fp.screen.width + "×" + fp.screen.height + " " + gpuShort(fp.gpu.renderer) : "首次打开时生成",
+      error: exit?.error,
+      health: env?.proxy ? healthStats(env.health) : undefined,
+    };
+  });
+}
+
+function PublicIpHint() {
+  const [ip, setIp] = useState("");
+  useEffect(() => {
+    window.fanpost
+      .getIp()
+      .then((i) => setIp(i.publicIp))
+      .catch(() => setIp(""));
+  }, []);
+  return (
+    <p className="muted env-whitelist">
+      本机公网 IP：{ip ? <Typography.Text copyable code className="num">{ip}</Typography.Text> : "查询中…"}
+      。代理商用「白名单」验证的，先把这个 IP 加进代理商后台的白名单；用账号密码验证的不用管。
+    </p>
+  );
+}
+
+function ExtractRow({ need, onLines }: { need: number; onLines: (lines: string[]) => void }) {
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try {
+      const lines = (await window.fanpost.extractProxies(url)).slice(0, need);
+      onLines(lines);
+      message.success("提取到 " + lines.length + " 条" + (lines.length < need ? "，不够 " + need + " 个号用" : ""));
+    } catch (e) {
+      message.error(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Space.Compact className="env-extract">
+      <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="代理商给的提取链接（API 链接），长效 IP 提取一次就行" onPressEnter={() => void run()} />
+      <Button loading={busy} disabled={!url.trim()} onClick={() => void run()}>提取</Button>
+    </Space.Compact>
+  );
+}
+
+function ProxyModal({ targets, onClose, onChange }: { targets: Account[]; onClose: () => void; onChange: (s: EnvState) => void }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const single = targets.length === 1;
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const ids = targets.map((a) => a.id);
+      if (single) {
+        const proxy = parseProxy(text.trim());
+        if (!proxy) throw new Error("代理格式不对。" + PROXY_HINT);
+        await window.fanpost.setEnvProxy(ids[0], proxy);
+      } else await window.fanpost.bulkEnvProxy(ids, text);
+      onChange(await window.fanpost.checkEnvMany(ids));
+      message.success(single ? "已绑好，并测了出口" : "已按顺序绑好 " + ids.length + " 个号，并测了出口");
+      onClose();
+    } catch (e) {
+      message.error(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const names = targets.map((a) => platformMap[a.platform].name + "·" + accountLabel(a));
+  return (
+    <Modal open={!!targets.length} title={single ? "给「" + names[0] + "」绑代理" : "给 " + targets.length + " 个号批量绑代理"} okText="保存并测试" confirmLoading={busy} onOk={() => void submit()} onCancel={onClose} destroyOnHidden>
+      {!single && <p className="muted env-order">一行一条，按顺序分配：{names.join("、")}</p>}
+      <ExtractRow need={targets.length} onLines={(lines) => setText(lines.join("\n"))} />
+      <Input.TextArea autoSize={{ minRows: single ? 2 : 5, maxRows: 14 }} value={text} onChange={(e) => setText(e.target.value)} placeholder={PROXY_HINT} />
+      <PublicIpHint />
+      <PromoSlotView slot="env" variant="strip" />
+      <p className="muted">同一平台的号别共用一个 IP；不同平台的号共用没关系。代理断了发布页会打不开，不会偷偷走本机网络。</p>
+    </Modal>
+  );
+}
+
+function RequireSwitches({ state, counts, onChange }: { state: EnvState; counts: Map<Platform, number>; onChange: (s: EnvState) => void }) {
+  const list = platforms.filter((p) => counts.get(p.id));
+  if (!list.length) return null;
+  return (
+    <div className="env-require">
+      <span className="muted">没绑独立 IP 时发布前提醒：</span>
+      {list.map((p) => (
+        <label key={p.id} className="env-require-item">
+          <PlatformLogo platform={p.id} />
+          <span>{p.name}</span>
+          <Switch size="small" checked={requiresProxy(state.requireProxy, p.id)} onChange={(v) => void window.fanpost.setRequireProxy(p.id, v).then(onChange).catch((e) => message.error(errText(e)))} />
+        </label>
+      ))}
+    </div>
+  );
+}
+
+export function EnvPanel({ data }: { data: AppData }) {
+  const [state, setState] = useState<EnvState>();
+  const [platform, setPlatform] = useState<Platform | "all">("all");
+  const [status, setStatus] = useState<EnvStatus | "all">("all");
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [editing, setEditing] = useState<Account[]>([]);
+  const [progress, setProgress] = useState<EnvProgress>();
+  const [busy, setBusy] = useState(false);
+  const load = () =>
+    window.fanpost
+      .getEnvs()
+      .then(setState)
+      .catch((e) => message.error("读取账号环境失败：" + errText(e)));
+  useEffect(() => {
+    void load();
+    const offChanged = window.fanpost.onEnvChanged(() => void load());
+    const offProgress = window.fanpost.onEnvProgress((p) => setProgress(p.finished ? undefined : p));
+    return () => {
+      offChanged();
+      offProgress();
+    };
+  }, []);
+  const rows = useMemo(() => (state ? buildRows(data.accounts, state) : []), [data.accounts, state]);
+  const counts = useMemo(() => new Map(platforms.map((p) => [p.id, data.accounts.filter((a) => a.platform === p.id).length])), [data.accounts]);
+  const byPlatform = platform === "all" ? rows : rows.filter((r) => r.account.platform === platform);
+  const statusCounts = new Map(STATUS_ORDER.map((s) => [s, byPlatform.filter((r) => r.status === s).length]));
+  const q = query.trim().toLowerCase();
+  const visible = byPlatform
+    .filter((r) => status === "all" || r.status === status)
+    .filter((r) => !q || [accountLabel(r.account), r.account.name, r.proxyLabel, r.exitText].some((t) => t.toLowerCase().includes(q)));
+  const byId = new Map(data.accounts.map((a) => [a.id, a]));
+  const picked = selected.map((id) => byId.get(id)).filter((a): a is Account => !!a);
+  const runMany = async (work: () => Promise<EnvState>, ok: string) => {
+    setBusy(true);
+    try {
+      setState(await work());
+      message.success(ok);
+    } catch (e) {
+      message.error(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!state) return <span className="muted">正在读取…</span>;
+  if (!data.accounts.length) return <span className="muted">还没有账号。先到「账号」页添加账号，再回来给每个号配网络。</span>;
+  const columns: ColumnsType<Row> = [
+    {
+      title: "账号",
+      key: "account",
+      render: (_, r) => (
+        <span className="env-who">
+          <PlatformLogo platform={r.account.platform} />
+          <span>
+            <b>{accountLabel(r.account)}</b>
+            <small>{platformMap[r.account.platform].name}</small>
+          </span>
+        </span>
+      ),
+    },
+    {
+      title: "状态",
+      key: "status",
+      width: 120,
+      render: (_, r) => (
+        <Tooltip title={r.error}>
+          <Tag color={STATUS_COLORS[r.status]}>{ENV_STATUS_LABELS[r.status]}</Tag>
+        </Tooltip>
+      ),
+    },
+    { title: "网络", key: "proxy", render: (_, r) => <span className="env-cell">{r.proxyLabel}</span> },
+    { title: "出口 IP", key: "exit", render: (_, r) => <span className="env-cell num">{r.exitText || (r.error ? <span className="setting-warn">{r.error}</span> : <span className="muted">—</span>)}</span> },
+    { title: "稳定性", key: "health", width: 110, render: (_, r) => <StabilityCell health={r.health} /> },
+    { title: "设备", key: "device", responsive: ["xl"], render: (_, r) => <span className="env-cell muted">{r.device}</span> },
+    {
+      title: "",
+      key: "ops",
+      width: 168,
+      render: (_, r) => (
+        <span className="env-ops">
+          <Button size="small" type="link" onClick={() => setEditing([r.account])}>{r.proxyLabel === "本机网络" ? "绑代理" : "换代理"}</Button>
+          <Button size="small" type="link" onClick={() => void runMany(() => window.fanpost.checkEnvMany([r.account.id]), "已测出口")}>测出口</Button>
+        </span>
+      ),
+    },
+  ];
+  const statusOptions = [
+    { value: "all" as const, label: "全部 " + byPlatform.length },
+    ...STATUS_ORDER.filter((s) => statusCounts.get(s) || s === status).map((s) => ({ value: s, label: ENV_STATUS_LABELS[s] + " " + (statusCounts.get(s) || 0) })),
+  ];
+  return (
+    <div className="env-page">
+      <RequireSwitches state={state} counts={counts} onChange={setState} />
+      <PromoSlotView slot="env" variant="strip" />
+      <div className="env-toolbar">
+        <Select
+          className="env-platform"
+          value={platform}
+          onChange={(v) => {
+            setPlatform(v);
+            setStatus("all");
+          }}
+          options={[{ value: "all", label: "全部平台" }, ...platforms.filter((p) => counts.get(p.id)).map((p) => ({ value: p.id, label: p.name + " " + counts.get(p.id) }))]}
+        />
+        <div className="env-status" role="tablist">
+          {statusOptions.map((o) => (
+            <button key={o.value} type="button" role="tab" aria-selected={status === o.value} className={status === o.value ? "active" : ""} onClick={() => setStatus(o.value)}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+        <Input.Search className="env-search" allowClear placeholder="搜账号、代理、IP" value={query} onChange={(e) => setQuery(e.target.value)} />
+      </div>
+      {progress && <Progress percent={Math.round((progress.done / Math.max(1, progress.total)) * 100)} size="small" format={() => progress.done + " / " + progress.total} />}
+      <div className={"env-batch" + (picked.length ? " on" : "")}>
+        <span>{picked.length ? "已选 " + picked.length + " 个号" : "勾选账号后可批量操作"}</span>
+        <Button size="small" disabled={!picked.length || busy} onClick={() => setEditing(picked)}>批量绑代理</Button>
+        <Button size="small" disabled={!picked.length || busy} onClick={() => void runMany(() => window.fanpost.checkEnvMany(picked.map((a) => a.id)), "检测完成")}>测出口</Button>
+        <Popconfirm title={"解绑 " + picked.length + " 个号的代理？"} description="解绑后改走本机网络，发布前会提醒" okText="解绑" okButtonProps={{ danger: true }} cancelText="取消" disabled={!picked.length} onConfirm={() => runMany(() => window.fanpost.clearEnvMany(picked.map((a) => a.id)), "已解绑")}>
+          <Button size="small" danger disabled={!picked.length || busy}>解绑</Button>
+        </Popconfirm>
+        <Popconfirm title={"给 " + picked.length + " 个号换新设备？"} description="平台会当成换了一台电脑，已登录的号可能要重新验证。一般只在号被关联后才换" okText="换设备" cancelText="取消" disabled={!picked.length} onConfirm={() => runMany(() => window.fanpost.regenerateEnvMany(picked.map((a) => a.id)), "已换新设备，下次打开生效")}>
+          <Button size="small" disabled={!picked.length || busy}>换设备</Button>
+        </Popconfirm>
+        {!!picked.length && <Button size="small" type="text" onClick={() => setSelected([])}>取消选择</Button>}
+      </div>
+      <Table
+        size="small"
+        rowKey={(r) => r.account.id}
+        dataSource={visible}
+        columns={columns}
+        rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)), preserveSelectedRowKeys: true }}
+        pagination={{ pageSize: PAGE_SIZE, hideOnSinglePage: true, showSizeChanger: false }}
+        locale={{ emptyText: <div className="empty-block">没有符合条件的账号</div> }}
+      />
+      <p className="muted env-note">每个号都有自己固定的一台「设备」（显卡、屏幕、CPU 等），时区跟随出口 IP，所有平台都生效。同平台多号最好一号一个 IP。软件每 30 分钟自动测一遍绑了代理的号，连不上、IP 变了、同平台撞 IP 都会发通知。<HelpLink topic="env" label="使用说明" /></p>
+      <ProxyModal targets={editing} onClose={() => setEditing([])} onChange={setState} />
+    </div>
+  );
+}

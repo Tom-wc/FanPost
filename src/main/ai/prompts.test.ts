@@ -53,3 +53,9 @@ test("missing platform still produces a usable prompt", () => {
   assert.match(sys(m), /只输出可以直接粘贴使用的结果/);
   assert.match(user(m), /原文/);
 });
+
+test("小红书写作要求避开站外信息和广告词", () => {
+  const m = buildPrompt("expand", { text: "一段文案", platform: "xiaohongshu", type: "image_text" });
+  assert.match(m[0].content, /不写网址/);
+  assert.match(m[0].content, /广告词/);
+});

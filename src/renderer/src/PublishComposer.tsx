@@ -278,8 +278,7 @@ export function PublishComposer({
         now: Date.now(),
       })
     : [];
-  const safetyBlocks = safetyItems.filter((i) => i.level === "block");
-  const safetyWarns = safetyItems.filter((i) => i.level === "warn");
+  const safetyWarns = safetyItems;
   function submit(auto = false) {
     if (submitting) return;
     if (!media.length) return message.error(isVideo ? "请先添加视频" : "请先添加图片");
@@ -289,24 +288,26 @@ export function PublishComposer({
     }
     if (!accountIds.length) return message.error("请至少选择一个账号");
     if (safety.loaded && !safety.rules) return message.error(RULES_MISSING);
-    if (safetyBlocks.length)
-      return Modal.error({
-        title: "安全检查没通过，不能发布",
-        content: <ul className="confirm-issues">{safetyBlocks.map((i, n) => <li key={n}>{i.text}</li>)}</ul>,
-        okText: "回去修改",
-      });
     const afterWarn = () => (auto ? confirmAuto() : void launch(false));
-    const go = () =>
-      safetyWarns.length
-        ? Modal.confirm({
-            title: safetyWarns.length + " 处内容有违规风险",
-            content: <ul className="confirm-issues">{safetyWarns.map((i, n) => <li key={n}>{i.text}</li>)}</ul>,
-            okText: "我已确认，继续",
-            cancelText: "回去修改",
-            onOk: afterWarn,
-          })
-        : afterWarn();
-    if (!blocking.length) return go();
+    const go = async () => {
+      const hide = message.loading("正在检查账号网络…", 0);
+      const env = await window.fanpost.preflightEnv(accountIds).catch((e) => [{ accountId: "", text: "检查账号网络出错：" + (e instanceof Error ? e.message : String(e)) }]);
+      hide();
+      const who = (id: string) => {
+        const a = data.accounts.find((x) => x.id === id);
+        return a ? accountWho(a) + "：" : "";
+      };
+      const notes = [...safetyWarns.map((i) => i.text), ...env.map((e) => who(e.accountId) + e.text)];
+      if (!notes.length) return afterWarn();
+      Modal.confirm({
+        title: notes.length + " 处提醒",
+        content: <ul className="confirm-issues">{notes.map((t, n) => <li key={n}>{t}</li>)}</ul>,
+        okText: "我已确认，继续",
+        cancelText: "回去修改",
+        onOk: afterWarn,
+      });
+    };
+    if (!blocking.length) return void go();
     Modal.confirm({
       title: blocking.length + " 处内容不符合平台规则",
       content: (
@@ -318,7 +319,7 @@ export function PublishComposer({
       ),
       okText: "仍然填写（超长部分会被截断）",
       cancelText: "回去修改",
-      onOk: go,
+      onOk: () => void go(),
       onCancel: () => setTab(blocking[0].platform),
     });
   }
@@ -645,7 +646,7 @@ export function PublishComposer({
             {safety.loaded && !safety.rules && <li className="bad">{RULES_MISSING}</li>}
             {safety.rules && safetyItems.length === 0 && selectedPlatforms.length > 0 && <li className="ok">安全检查通过</li>}
             {safetyItems.map((i, n) => (
-              <li key={"s" + n} className={i.level === "block" ? "bad" : "warn"}>
+              <li key={"s" + n} className="warn">
                 {i.platform ? <button type="button" className="link-btn" onClick={() => setTab(i.platform!)}>{i.text}</button> : i.text}
               </li>
             ))}

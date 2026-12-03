@@ -40,6 +40,7 @@ const notificationKinds = new Set([
   "batch_done",
   "check_result",
   "mp_health",
+  "env_health",
 ]);
 const platforms = new Set<string>(platformDefs.map((p) => p.id));
 const statuses = new Set(["logged_in", "logged_out"]);

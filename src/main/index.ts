@@ -7,6 +7,9 @@ import { promises as fs } from "node:fs";
 import { extractVideoCover } from "./video-cover";
 import { JsonStore } from "./store";
 import { BrowserManager } from "./browser-manager";
+import { AccountEnvs } from "./account-envs";
+import { preflightEnv, registerEnvIpc } from "./env-ipc";
+import { reviewAlerts, scheduleEnvPatrol } from "./env-patrol";
 import { canAutoSubmit } from "./submit-rules";
 import { attachWindowDiagnostics } from "./runtime-guard";
 import { platformMap } from "../shared/platforms";
@@ -35,9 +38,9 @@ import { batchSummary } from "../shared/task-outcome";
 import { browserCacheBytes, clearBrowserCache } from "./browser-cache";
 import { LicenseManager } from "./license";
 import { APP_LINK_KEYS, appInfoView, type AppLinkKey } from "../shared/app-info";
-import { DEFAULT_PROMOS } from "../shared/promo";
+import { DEFAULT_ENV_PROMOS, DEFAULT_PROMOS } from "../shared/promo";
 import { FEATURE_ERROR, FEATURE_HOT, FEATURE_LABELS, QUOTA_ERROR, TIER_LABELS, canAddAccount, hasFeature, quotaOverflow, type LicenseFeature } from "../shared/license";
-import { RULES_MISSING, SAFETY_ERROR, reviewSafety } from "../shared/safety-review";
+import { RULES_MISSING, SAFETY_ERROR } from "../shared/safety-review";
 import { PACK_MISSING } from "../shared/platform-pack";
 import { currentPack } from "./platform-pack";
 import { effectiveGapMin, pruneLog } from "../shared/pacing";
@@ -82,6 +85,7 @@ let win: BrowserWindow | null = null;
 let composerDirty = false;
 let closeConfirmed = false;
 let browsers: BrowserManager | null = null;
+const envs = new AccountEnvs();
 const license = new LicenseManager();
 const LICENSE_TICK_MS = 3600 * 1000;
 
@@ -97,9 +101,6 @@ function assertSafety(draft: Omit<PublishDraft, "id" | "createdAt">) {
   const rules = license.safetyRules();
   if (!rules) throw new Error(SAFETY_ERROR + RULES_MISSING);
   if (!currentPack()) throw new Error(SAFETY_ERROR + PACK_MISSING);
-  const data = store.get();
-  const blocks = reviewSafety(rules, { draft, accounts: data.accounts, log: data.publishLog, source: draft.source, now: Date.now() }).filter((i) => i.level === "block");
-  if (blocks.length) throw new Error(SAFETY_ERROR + "安全检查没通过：" + blocks.map((b) => b.text).join("；"));
 }
 async function logFill(task: PublishTask) {
   const now = Date.now();
@@ -315,7 +316,8 @@ async function verifyTask(id: string, manual: boolean): Promise<{ ok: boolean; r
     if (manual) throw new Error("任务或账号不存在");
     return { ok: false, reason: "任务或账号不存在" };
   }
-  if (task.status === "success") return { ok: true };
+  const auditable = manual && account.platform === "xiaohongshu";
+  if (task.status === "success" && !auditPending.has(id) && !auditable) return { ok: true };
   if (verifying.has(id)) return { ok: false, reason: "正在检查中" };
   verifying.add(id);
   try {
@@ -323,8 +325,26 @@ async function verifyTask(id: string, manual: boolean): Promise<{ ok: boolean; r
     const title = account.platform === "weixin" && draft.type === "video" ? weixinVideoTitle(content.title, content.description) : content.title;
     const alt = account.platform === "weixin" ? [content.description] : [];
     const result = await browsers.checkPublished(account, title, alt);
+    if (result.ok && result.audit?.state === "rejected") {
+      cancelAutoVerify(id);
+      await store.update((d) => {
+        const t = d.tasks.find((x) => x.id === id);
+        if (t) Object.assign(t, { status: "failed", message: "已发出但平台审核没通过（被限流）：" + result.audit!.reason.replace(/[。.]+$/, "") + "。到平台后台「笔记管理」修改或删除这条。", updatedAt: new Date().toISOString() });
+      });
+      await notifyTask(id);
+      win?.webContents.send("data:changed");
+      return { ok: false, reason: result.audit.reason };
+    }
+    if (result.ok && result.audit?.state === "reviewing") {
+      if (manual) throw new Error("后台已找到这条，平台还在审核中，审核完再查");
+      return { ok: false, reason: "平台审核中" };
+    }
     if (result.ok) {
       cancelAutoVerify(id);
+      const recheck = auditPending.has(id);
+      auditPending.delete(id);
+      if (recheck) return { ok: true };
+      if (account.platform === "xiaohongshu") scheduleAuditRecheck(id);
       await store.update((d) => {
         const t = d.tasks.find((x) => x.id === id);
         if (t)
@@ -369,6 +389,17 @@ function cancelAutoVerify(id: string) {
   const timer = verifyTimers.get(id);
   if (timer) clearTimeout(timer);
   verifyTimers.delete(id);
+}
+const AUDIT_RECHECK_MS = 15 * 60_000;
+const auditPending = new Set<string>();
+function scheduleAuditRecheck(id: string) {
+  setTimeout(() => {
+    if (store.get().tasks.find((t) => t.id === id)?.status !== "success") return;
+    auditPending.add(id);
+    void verifyTask(id, false)
+      .catch((e) => writeBrowserLog("audit-recheck-error task=" + id + " err=" + String(e)))
+      .finally(() => auditPending.delete(id));
+  }, AUDIT_RECHECK_MS);
 }
 function scheduleAutoVerify(id: string, attempt = 0) {
   cancelAutoVerify(id);
@@ -434,8 +465,9 @@ async function createWindow() {
     if (changed) win?.webContents.send("data:changed");
     if (update.loginStatus && snapshot)
       await notifyLoginChange(id, snapshot, previous, update.loginStatus);
-  });
+  }, envs);
   scheduleLoginPatrol();
+  scheduleEnvPatrol({ envs, notifier, accounts: () => store.get().accounts, changed: () => win?.webContents.send("env:changed") });
   if (process.env.ELECTRON_RENDERER_URL)
     await win.loadURL(process.env.ELECTRON_RENDERER_URL);
   else await win.loadFile(path.join(dir, "../../dist/index.html"));
@@ -454,6 +486,8 @@ async function createWindow() {
 }
 function ipc() {
   ipcMain.handle("data:get", () => store.get());
+  const envDeps = { envs, notifier, accounts: () => store.get().accounts, changed: () => win?.webContents.send("env:changed") };
+  registerEnvIpc({ envs, accounts: envDeps.accounts, changed: () => { envDeps.changed(); void reviewAlerts(envDeps).catch((e) => writeBrowserLog("env-alert-error " + String(e))); }, progress: (p) => win?.webContents.send("env:progress", p) });
   ipcMain.handle("data:recovery", () => store.getRecovery());
   ipcMain.handle("browser:close", (_e, id: string) => browsers?.close(id));
   ipcMain.handle("account:add", (_e, input: AccountInput) => {
@@ -556,7 +590,7 @@ function ipc() {
   ipcMain.handle("app:open-url", async (_e, raw: unknown) => {
     const url = typeof raw === "string" ? raw.trim() : "";
     const info = await license.appInfo();
-    const known = [...(info.promos ?? DEFAULT_PROMOS).map((p) => p.url), ...(info.notices ?? []).map((n) => n.url)].filter(Boolean);
+    const known = [...(info.promos ?? DEFAULT_PROMOS).map((p) => p.url), ...DEFAULT_ENV_PROMOS.map((p) => p.url), ...(info.notices ?? []).map((n) => n.url)].filter(Boolean);
     if (!known.includes(url) || !/^https:\/\//i.test(url)) throw new Error("这个链接不能打开");
     await shell.openExternal(url);
   });
@@ -579,6 +613,7 @@ function ipc() {
   ipcMain.handle("account:remove", async (_e, id: string) => {
     await browsers?.close(id);
     await browsers?.wipeAccountSession(id);
+    await envs.forget(id);
     for (const t of store.get().tasks) if (t.accountId === id) cancelAutoVerify(t.id);
     await store.update((d) => {
       const gone = new Set(d.tasks.filter((x) => x.accountId === id).map((x) => x.id));
@@ -976,9 +1011,11 @@ function ipc() {
       win?.webContents.send("data:changed");
     };
     let filled = false;
+    const envNotes = (await preflightEnv(envs, account, store.get().accounts).catch((e) => [{ level: "warn" as const, text: "检查账号环境出错：" + String(e) }])).map((i) => i.text);
+    const envTail = envNotes.length ? "（账号环境提醒：" + envNotes.join("；") + "）" : "";
     try {
       const result = await browsers.autoPublish(account, draft, progress, task.id);
-      await progress(result.status, result.message);
+      await progress(result.status, result.message + (result.status === "failed" ? envTail : ""));
       filled = result.status === "manual_required" && !/登录已失效|未就绪|未定位|出错|未生效|有误|未找到/.test(result.message);
     } catch (error) {
       await progress("failed", "自动发布任务异常：" + (error instanceof Error ? error.message : String(error)));
@@ -1218,6 +1255,7 @@ app.whenReady().then(async () => {
         });
   });
   await pruneHistory();
+  await envs.load();
   await license.init();
   registerImageProtocol();
   registerTutorial();
@@ -1246,7 +1284,8 @@ app.on("before-quit", (event) => {
   if (quittingAfterSessionFlush || !browsers) return;
   event.preventDefault();
   quittingAfterSessionFlush = true;
-  void browsers.destroy().finally(() => {
+  void browsers.destroy().finally(async () => {
+    await envs.closeAll().catch(() => undefined);
     browsers = null;
     app.quit();
   });

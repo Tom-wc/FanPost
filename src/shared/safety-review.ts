@@ -29,10 +29,10 @@ export const RULES_MISSING = "安全规则还没下载到本机（或超过 7 �
 function wordItems(rules: SafetyRules, input: SafetyInput, platforms: Platform[]): SafetyItem[] {
   const targets = platforms.map((p) => ({ platform: p, ...contentFor(input.draft as PublishDraft, p) }));
   return checkWords(rules, targets).map((h) => ({
-    level: h.level,
+    level: "warn",
     kind: "word",
     platform: h.platform,
-    text: platformMap[h.platform].name + FIELD_LABELS[h.field] + "含「" + h.word + "」（" + h.category + "）" + (h.hint ? "：" + h.hint : ""),
+    text: platformMap[h.platform].name + FIELD_LABELS[h.field] + "含「" + h.word + "」（" + h.category + "）" + (h.hint ? "：" + h.hint : "") + (h.level === "block" ? "，平台可能限流或拦截，建议改掉" : ""),
   }));
 }
 
@@ -41,9 +41,9 @@ function copyItems(rules: SafetyRules, input: SafetyInput): SafetyItem[] {
   if (!v) return [];
   const items: SafetyItem[] = [];
   const head = "和采集原文重合 " + percent(v.ratio);
-  if (v.block) items.push({ level: "block", kind: "copy", text: head + "，基本是照搬。请改写，或" + (input.mp ? "打开下面的「内容为转载」，并在「原文链接」里填原文地址" : "把内容声明改成「内容为转载」") });
+  if (v.block) items.push({ level: "warn", kind: "copy", text: head + "，基本是照搬，平台可能判为搬运。建议改写，或" + (input.mp ? "打开下面的「内容为转载」，并在「原文链接」里填原文地址" : "把内容声明改成「内容为转载」") });
   else if (v.warn) items.push({ level: "warn", kind: "copy", text: head + "，建议改写后再发，平台可能判为搬运" });
-  if (v.noOriginal && input.draft.original) items.push({ level: "block", kind: "copy", text: head + "，不能声明原创，请关掉「声明原创」" });
+  if (v.noOriginal && input.draft.original) items.push({ level: "warn", kind: "copy", text: head + "，声明原创可能被平台判为虚假原创，建议关掉「声明原创」" });
   return items;
 }
 
@@ -52,7 +52,7 @@ export function reviewSafety(rules: SafetyRules, input: SafetyInput): SafetyItem
   const platforms = Array.from(new Set(chosen.map((a) => a.platform)));
   const pacing: SafetyItem[] = pacingBlocks(rules.pacing, chosen, input.log, input.draft.accountIds, input.now).map((b) => {
     const a = chosen.find((x) => x.id === b.accountId)!;
-    return { level: "block", kind: "pacing", platform: a.platform, accountId: a.id, text: pacingText(b, accountWho(a)) };
+    return { level: "warn", kind: "pacing", platform: a.platform, accountId: a.id, text: pacingText(b, accountWho(a)) };
   });
   return [...pacing, ...wordItems(rules, input, platforms), ...copyItems(rules, input)];
 }
@@ -74,7 +74,7 @@ export function reviewMp(rules: SafetyRules, input: MpReviewInput): SafetyItem[]
     text: "公众号" + FIELD_LABELS[h.field] + "含「" + h.word + "」（" + h.category + "）" + (h.hint ? "：" + h.hint : "") + (h.level === "block" ? "，发表时可能被微信拦截或限流，建议改掉" : ""),
   }));
   const copy = copyItems(rules, { draft: { type: "image_text", title: input.title, description: input.description, topics: [], declaration: input.declaration, original: input.original, accountIds: [] }, accounts: [], log: [], source: input.source, now: 0, mp: true });
-  return [...words, ...copy.map((i) => (i.level === "block" ? { ...i, level: "warn" as const, text: i.text.replace(/。?请改写，或.*$/, "，建议改写；转载请打开「内容为转载」并填原文链接") } : i))];
+  return [...words, ...copy];
 }
 
 export const mpDeclaration = (repost: boolean | undefined): PublishDraft["declaration"] => (repost ? "repost" : "none");

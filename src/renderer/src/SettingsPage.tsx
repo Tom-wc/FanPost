@@ -11,6 +11,7 @@ import { AddonPanel } from "./AddonPanel";
 import { MpPanel } from "./MpPanel";
 import { AiSettings } from "./AiSettings";
 import { IpPanel } from "./IpPanel";
+import { EnvPanel } from "./EnvPanel";
 import { AppearancePanel } from "./AppearancePanel";
 import type { ThemeId } from "./theme";
 import { HelpLink } from "./Tutorial";
@@ -181,6 +182,7 @@ export function SettingsPage({
   setData,
   guard,
   onGoLead,
+  envEntry,
   themeId,
   setThemeId,
 }: {
@@ -188,11 +190,15 @@ export function SettingsPage({
   setData: (d: AppData) => void;
   guard: RefObject<LeaveGuard | undefined>;
   onGoLead?: () => void;
+  envEntry?: number;
   themeId: ThemeId;
   setThemeId: (id: ThemeId) => void;
 }) {
   const [form, setForm] = useState<AppSettings>(data.settings);
-  const [group, setGroup] = useState<"system" | "feature" | "look">("system");
+  const [group, setGroup] = useState<"system" | "env" | "feature" | "look">(envEntry ? "env" : "system");
+  useEffect(() => {
+    if (envEntry) setGroup("env");
+  }, [envEntry]);
   const [confirmClear, setConfirmClear] = useState(false);
   const [cacheBytes, setCacheBytes] = useState<number>();
   const [cleaning, setCleaning] = useState(false);
@@ -256,6 +262,10 @@ export function SettingsPage({
           <b>系统设置</b>
           <small>发布节奏 · 提醒 · 记录 · 存储 · 授权</small>
         </button>
+        <button type="button" role="tab" aria-selected={group === "env"} className={group === "env" ? "active" : ""} onClick={() => setGroup("env")}>
+          <b>账号环境</b>
+          <small>每号独立 IP · 独立设备</small>
+        </button>
         <button type="button" role="tab" aria-selected={group === "feature"} className={group === "feature" ? "active" : ""} onClick={() => setGroup("feature")}>
           <b>功能设置</b>
           <small>AI 模型 · 公众号 · 评论回复 · 扩展插件</small>
@@ -266,7 +276,11 @@ export function SettingsPage({
         </button>
       </div>
 
-      {group === "look" ? (
+      {group === "env" ? (
+        <section className="settings-card panel env-card">
+          <EnvPanel data={data} />
+        </section>
+      ) : group === "look" ? (
         <div className="settings-grid tiles">
           <Section title="全局配色">
             <AppearancePanel value={themeId} onChange={setThemeId} />

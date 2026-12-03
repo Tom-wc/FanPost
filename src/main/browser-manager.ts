@@ -21,6 +21,8 @@ import { readManagerText, verifyPublishedTitle, type VerifyResult } from "./brow
 import { assistedMessage, healZhihuImages, publishArticle } from "./browser/article";
 import { flows } from "./flow-runtime";
 import { autoSubmit } from "./browser/submit";
+import { applyProfile } from "./browser/fingerprint";
+import { accountPartition, type AccountEnvs } from "./account-envs";
 
 export { chromeUserAgent, type PublishProgress };
 
@@ -38,6 +40,8 @@ const fitZoom = (width: number, content: number) => Math.max(MIN_FIT_ZOOM, Math.
 const PREVIEW_WIDTH = 480;
 const SNAPSHOT_WIDTH = 1280;
 const PREVIEW_QUALITY = 78;
+const BLANK_URL = "about:blank";
+const pageUrl = (wc: Electron.WebContents) => (wc.getURL() === BLANK_URL ? "" : wc.getURL());
 
 export class BrowserManager {
   private views = new Map<string, WebContentsView>();
@@ -53,6 +57,7 @@ export class BrowserManager {
   constructor(
     private win: BrowserWindow,
     private updateAccount: (id: string, update: AccountUpdate) => Promise<void>,
+    private envs?: AccountEnvs,
   ) {
     const refit = setInterval(() => {
       const view = this.active ? this.views.get(this.active) : undefined;
@@ -66,7 +71,21 @@ export class BrowserManager {
   }
 
   private accountSession(accountId: string) {
-    return session.fromPartition("persist:account-" + accountId);
+    return session.fromPartition(accountPartition(accountId));
+  }
+
+  private async prepare(accountId: string, wc: Electron.WebContents) {
+    if (!this.envs || wc.isDestroyed()) return;
+    await this.envs.ensure(accountId);
+    await this.envs.applyNetwork(accountId);
+    wc.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
+    await applyProfile(wc, this.envs.profile(accountId));
+  }
+
+  private async viewFor(account: Account) {
+    const view = this.ensureView(account);
+    await this.prepare(account.id, view.webContents);
+    return view;
   }
 
   private xhsUrl(account: Account, path: string) {
@@ -93,7 +112,7 @@ export class BrowserManager {
     return flush;
   }
 
-  private hiddenWindow(account: Account) {
+  private async hiddenWindow(account: Account) {
     const w = new BrowserWindow({
       show: false,
       skipTaskbar: true,
@@ -103,6 +122,10 @@ export class BrowserManager {
     });
     w.webContents.setUserAgent(chromeUserAgent);
     w.webContents.setAudioMuted(true);
+    await this.prepare(account.id, w.webContents).catch((error) => {
+      w.destroy();
+      throw error;
+    });
     return w;
   }
 
@@ -238,7 +261,7 @@ export class BrowserManager {
   }
 
   async show(account: Account, target: "home" | "publish" | "reveal" = "home", type: PublishDraft["type"] = "video") {
-    const view = this.ensureView(account);
+    const view = await this.viewFor(account);
     if (this.active && this.active !== account.id) {
       const old = this.views.get(this.active);
       if (old) this.parkView(old);
@@ -246,7 +269,7 @@ export class BrowserManager {
     }
     this.active = account.id;
     this.attachActive(view);
-    const url = view.webContents.getURL();
+    const url = pageUrl(view.webContents);
     if (!url || target === "publish") await view.webContents.loadURL(this.urlFor(account, target === "home" ? "home" : "publish", type)).catch(ignoreAborted);
     this.scheduleInspect(account, view, 0);
   }
@@ -256,7 +279,7 @@ export class BrowserManager {
   }
 
   private async openPublishPage(account: Account, type: PublishDraft["type"]) {
-    const view = this.ensureView(account);
+    const view = await this.viewFor(account);
     if (this.active === account.id) this.attachActive(view);
     await view.webContents.loadURL(this.urlFor(account, "publish", type)).catch(ignoreAborted).catch(() => undefined);
     return view.webContents;
@@ -283,7 +306,7 @@ export class BrowserManager {
   }
 
   async autoPublish(account: Account, sourceDraft: PublishDraft, progress: PublishProgress, taskId: string = randomUUID()): Promise<PublishResult> {
-    const wc = this.ensureView(account).webContents;
+    const wc = (await this.viewFor(account)).webContents;
     const allowUnload = (event: Electron.Event) => event.preventDefault();
     wc.on("will-prevent-unload", allowUnload);
     try {
@@ -301,9 +324,9 @@ export class BrowserManager {
       return assistedMessage(account, draft, await this.openPublishPage(account, draft.type));
     }
     if (draft.type === "image_text") {
-      return publishArticle(account, draft, progress, this.ensureView(account).webContents, this.urlFor(account, "publish", draft.type), taskId);
+      return publishArticle(account, draft, progress, (await this.viewFor(account)).webContents, this.urlFor(account, "publish", draft.type), taskId);
     }
-    const wc = this.ensureView(account).webContents;
+    const wc = (await this.viewFor(account)).webContents;
     return flows().publishVideo(account, draft, progress, {
       publishUrl: this.urlFor(account, "publish", "video"),
       homeUrl: this.urlFor(account, "home"),
@@ -330,7 +353,7 @@ export class BrowserManager {
 
   async preview(accountId: string, width = PREVIEW_WIDTH) {
     const wc = this.views.get(accountId)?.webContents;
-    if (!wc || wc.isDestroyed() || !wc.getURL()) return "";
+    if (!wc || wc.isDestroyed() || !pageUrl(wc)) return "";
     const image = await wc.capturePage().catch(() => undefined);
     if (!image || image.isEmpty()) return "";
     return "data:image/jpeg;base64," + image.resize({ width, quality: "good" }).toJPEG(PREVIEW_QUALITY).toString("base64");
@@ -347,12 +370,12 @@ export class BrowserManager {
   }
 
   async openUrl(account: Account, url: string) {
-    await this.ensureView(account).webContents.loadURL(url).catch(ignoreAborted).catch(() => undefined);
+    await (await this.viewFor(account)).webContents.loadURL(url).catch(ignoreAborted).catch(() => undefined);
   }
 
   /** 用账号自己的登录态开一个隐藏页面跑只读脚本（评论抓取等），跑完立刻销毁，不打扰用户正在看的窗口。 */
   async withHiddenPage<T>(account: Account, run: (wc: Electron.WebContents) => Promise<T>): Promise<T> {
-    const hidden = this.hiddenWindow(account);
+    const hidden = await this.hiddenWindow(account);
     try {
       return await run(hidden.webContents);
     } finally {
@@ -363,7 +386,7 @@ export class BrowserManager {
 
   /** 在账号自己的可见视图里打开指定页面并执行脚本（用于把回复填进输入框，最后由人点发送）。 */
   async withAccountPage<T>(account: Account, url: string | undefined, run: (wc: Electron.WebContents) => Promise<T>): Promise<T> {
-    const view = this.ensureView(account);
+    const view = await this.viewFor(account);
     if (this.active === account.id) this.attachActive(view);
     if (url && view.webContents.getURL() !== url) await view.webContents.loadURL(url).catch(ignoreAborted).catch(() => undefined);
     return run(view.webContents);
@@ -374,7 +397,7 @@ export class BrowserManager {
   }
 
   async checkPublished(account: Account, title: string, alt: string[] = []): Promise<VerifyResult> {
-    const checker = this.hiddenWindow(account);
+    const checker = await this.hiddenWindow(account);
     if (account.platform === "xiaohongshu") await checker.webContents.loadURL(this.xhsUrl(account, "/")).catch(() => undefined);
     try {
       const overdue = new Promise<VerifyResult>((resolve) =>
@@ -390,7 +413,7 @@ export class BrowserManager {
   }
 
   async readWorks(account: Account): Promise<{ ok: boolean; text: string; reason?: string }> {
-    const reader = this.hiddenWindow(account);
+    const reader = await this.hiddenWindow(account);
     if (account.platform === "xiaohongshu") await reader.webContents.loadURL(this.xhsUrl(account, "/")).catch(() => undefined);
     try {
       const overdue = new Promise<{ ok: boolean; text: string; reason: string }>((resolve) => setTimeout(() => resolve({ ok: false, text: "", reason: "读取作品列表超时" }), CHECK_PUBLISHED_HARD_LIMIT));
@@ -404,7 +427,7 @@ export class BrowserManager {
   }
 
   async probeLogin(account: Account) {
-    const probe = this.hiddenWindow(account);
+    const probe = await this.hiddenWindow(account);
     try {
       await probe.webContents.loadURL(this.urlFor(account, "home")).catch(ignoreAborted);
       return await this.settle(account, probe.webContents);

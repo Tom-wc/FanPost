@@ -1,4 +1,5 @@
 import type { WebContents } from "electron";
+import { isPinned } from "./fingerprint";
 
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -23,7 +24,7 @@ export const cdp = (wc: WebContents, method: string, params?: object) =>
 
 export function detach(wc: WebContents) {
   try {
-    if (wc.debugger.isAttached()) wc.debugger.detach();
+    if (wc.debugger.isAttached() && !isPinned(wc)) wc.debugger.detach();
   } catch {}
 }
 

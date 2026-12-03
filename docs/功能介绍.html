@@ -159,6 +159,18 @@
   .feature p { margin: 0 0 10px; color: var(--muted); font-size: 15px; }
   .feature ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14.5px; }
   .feature li { margin: 3px 0; }
+  .env-mock { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; font-size: 13px; }
+  .env-mock th, .env-mock td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .env-mock th { color: var(--muted); font-weight: 500; background: var(--shot); }
+  .env-mock tr:last-child td { border-bottom: 0; }
+  .env-mock td:nth-child(3), .env-mock td:nth-child(4) { font-variant-numeric: tabular-nums; }
+  .env-mock .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; background: var(--shot); color: var(--muted); }
+  .env-mock .tag.ok { background: var(--jade-soft); color: var(--jade); }
+  .env-mock .tag.warn { background: var(--shot); color: var(--clay); }
+  .feature figure:has(.env-mock) { overflow-x: auto; }
+  .check-mock { background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--clay); border-radius: var(--radius); padding: 14px 16px; font-size: 13.5px; }
+  .check-mock b { display: block; margin-bottom: 8px; }
+  .check-mock p { margin: 4px 0; color: var(--muted); }
 
   /* principles */
   .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
@@ -176,6 +188,14 @@
   .meta b { display: block; font-size: 14px; margin-bottom: 3px; }
   .meta span { font-size: 13.5px; color: var(--muted); }
 
+  .addon-table { margin-top: 14px; }
+  table.price { min-width: 560px; }
+  td.num { font-family: var(--display); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--jade); }
+  .contact { display: flex; gap: 24px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+  .contact img { flex: none; width: 132px; height: 132px; border-radius: 8px; background: #fff; }
+  .contact > div { min-width: 0; }
+  .contact h2 { margin-top: 4px; }
+  .contact p { margin: 0; color: var(--muted); font-size: 14.5px; max-width: 40em; }
   .note { font-size: 13.5px; color: var(--muted); border-left: 3px solid var(--jade); padding: 2px 0 2px 14px; margin: 22px 0 0; max-width: 52em; }
   footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
 
@@ -186,6 +206,7 @@
     .feature.flip .copy { order: 0; }
     .grid2 { grid-template-columns: minmax(0, 1fr); }
     .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .contact { flex-direction: column; align-items: flex-start; }
   }
   @media (prefers-reduced-motion: reduce) {
     * { animation: none !important; transition: none !important; }
@@ -228,7 +249,12 @@
     figcaption { font-size: 8.5pt; margin-top: 5px; }
 
     section { padding-block: 14px 4px; }
-    .s-platform, .s-steps, .s-safe, .s-install { break-inside: avoid; }
+    .s-platform, .s-steps, .s-safe, .s-install, .s-price, .s-contact { break-inside: avoid; }
+    table.price { min-width: 0; }
+    .addon-table { margin-top: 8px; }
+    .contact { flex-direction: row; align-items: center; padding: 10px 14px; gap: 16px; }
+    .contact img { width: 30mm; height: 30mm; }
+    .contact p { font-size: 9.5pt; }
     h2 { font-size: 16pt; margin: 6px 0 4px; }
     .hint { font-size: 9.5pt; margin-bottom: 10px; max-width: none; }
     h3 { font-size: 11.5pt; }
@@ -283,7 +309,7 @@
 
   <header class="hero">
     <div>
-      <div class="eyebrow">FanPost · 浪叉多平台发布助手 · 1.0.6</div>
+      <div class="eyebrow">FanPost · 浪叉多平台发布助手 · 1.0.7</div>
       <h1>一份图文或视频<br>填进 <em>11 个平台</em>的后台</h1>
       <p class="lede">Windows 桌面软件。内容在账号自己的官方后台里自动填好，最后一步由你亲手点发布，不用为每个平台重复复制粘贴。</p>
       <div class="facts">
@@ -421,6 +447,36 @@
 
     <div class="feature flip">
       <div class="copy">
+        <h3>AI 写作：用你自己的模型</h3>
+        <p>编辑器工具条一键润色、扩写、精简、起标题、配话题；「一稿多平台」按各平台口吻各写一版，采纳后直接进分平台文案。只想改一句，选中那段再点，只替换选中部分。</p>
+        <ul>
+          <li>DeepSeek、通义千问等云端模型自己填 Key，也能接本机 Ollama，数据不出电脑</li>
+          <li>Key 加密存本机，不上传；软件不经手费用，也不加价</li>
+          <li>保存前先测连通，可存多个模型，指定一个默认</li>
+        </ul>
+      </div>
+      <figure>
+        <img class="shot" src="images/feature-ai-models.png" alt="AI 模型设置：示例模型列表，含云端与本机模型，Key 只显示末四位">
+      </figure>
+    </div>
+
+    <div class="feature">
+      <div class="copy">
+        <h3>评论 · 私信：客服回复工作台</h3>
+        <p>把 8 个平台作品下的新评论抓到一个队列，自动标出咨询、负评、普通，问价格、要链接的排在前面，不用一个号一个号翻后台。</p>
+        <ul>
+          <li>默认「只填不发」：话术填进对应评论的回复框，你确认后自己点发送</li>
+          <li>回复规则按关键词匹配话术，支持 {{author}} 称呼对方，单号每日有上限</li>
+          <li>批量回复逐条勾选确认，同号两条至少隔 20 秒；负评默认转人工</li>
+        </ul>
+      </div>
+      <figure>
+        <img class="shot" src="images/feature-leads.png" alt="评论·私信工作台：示例账号的待回复评论，标注咨询与负评">
+      </figure>
+    </div>
+
+    <div class="feature flip">
+      <div class="copy">
         <h3>公众号单独入口</h3>
         <p>公众号不走发布页自动化，用接口把文章写进草稿箱，排版可以一键复制。设置里会显示本机公网 IP，方便在公众号后台加白名单。</p>
         <ul>
@@ -430,6 +486,49 @@
       </div>
       <figure>
         <img class="shot" src="images/tutorial-09-mp.png" alt="公众号页面：文章编辑与草稿列表">
+      </figure>
+    </div>
+
+    <div class="feature">
+      <div class="copy">
+        <h3>账号环境：每号独立 IP、独立设备</h3>
+        <p>每个号有自己固定的一台设备（显卡、屏幕、CPU），时区跟随出口 IP。同平台多个号可以各绑一条代理，各用各的网络。</p>
+        <ul>
+          <li>贴代理商的提取链接一键取回，或直接粘贴，批量按顺序分配</li>
+          <li>绑好马上测出口 IP 和归属地，表格带稳定性统计，可按平台、状态筛选</li>
+          <li>每 30 分钟自动巡检：代理断了、IP 变了、同平台撞 IP、本机公网 IP 变了都会通知</li>
+          <li>没有代理的，页面上有注册入口</li>
+        </ul>
+      </div>
+      <figure>
+        <table class="env-mock">
+          <thead><tr><th>账号</th><th>状态</th><th>出口 IP</th><th>稳定性</th></tr></thead>
+          <tbody>
+            <tr><td>小红书 · 示例号 A</td><td><span class="tag ok">正常</span></td><td>203.0.113.42 · 江苏</td><td>100% · 380ms</td></tr>
+            <tr><td>小红书 · 示例号 B</td><td><span class="tag ok">正常</span></td><td>203.0.113.57 · 浙江</td><td>98% · 420ms</td></tr>
+            <tr><td>抖音 · 示例号 C</td><td><span class="tag warn">IP 变过</span></td><td>203.0.113.88 · 广东</td><td>92% · 610ms</td></tr>
+            <tr><td>B站 · 示例号 D</td><td><span class="tag">本机网络</span></td><td>—</td><td>—</td></tr>
+          </tbody>
+        </table>
+      </figure>
+    </div>
+
+    <div class="feature flip">
+      <div class="copy">
+        <h3>发布前检查：只提醒，不拦截</h3>
+        <p>敏感词、小红书站外信息和推广语气、每日次数、照搬比例、账号环境，统一列在发布前检查里。点发布时合并成一个确认框，发不发由你决定。</p>
+        <ul>
+          <li>检查规则由服务器下发，联网自动更新</li>
+          <li>小红书发出后识别「审核未通过」，把平台给的原因写进发布记录并通知你</li>
+        </ul>
+      </div>
+      <figure>
+        <div class="check-mock">
+          <b>3 处提醒，确定继续吗？</b>
+          <p>小红书 · 正文含「小程序」，平台可能限流或拦截，建议改掉</p>
+          <p>示例号 B 今天已填写 5 次，每天最多 5 次</p>
+          <p>B站 · 示例号 D 还没绑独立 IP，会用本机网络发布</p>
+        </div>
       </figure>
     </div>
 
@@ -467,7 +566,7 @@
     <h2>怎么做的，为什么不容易出事</h2>
     <div class="grid2">
       <div class="principle"><b>最后一步由人点</b><span>默认「一键填写」只填到发布前，按不按发布是你自己决定；原创、AI 声明这类选项只提醒，不代勾。</span></div>
-      <div class="principle"><b>像人一样输入</b><span>用系统级的文本输入和剪贴板粘贴产生可信输入事件，不合成事件、不伪装浏览器指纹。</span></div>
+      <div class="principle"><b>像人一样输入</b><span>用系统级的文本输入和剪贴板粘贴产生可信输入事件，不合成事件；每个号固定一台设备、可配独立 IP。</span></div>
       <div class="principle"><b>不碰平台接口</b><span>不调平台内部写接口、不改请求，操作都发生在官方发布页面上，和手动操作走同一条路。</span></div>
       <div class="principle"><b>节奏有间隔</b><span>不同平台并行、同平台多号错开，单个号有超时上限，一个号卡住不会拖住整批。</span></div>
       <div class="principle"><b>账号密码不经手</b><span>用平台官方页面扫码登录，登录状态只存在本机；每个账号的会话互相隔离。</span></div>
@@ -482,9 +581,50 @@
       <div><b>系统</b><span>Windows 10 / 11；另有 Mac 版（Apple 芯片 / Intel）</span></div>
       <div><b>授权</b><span>卡密激活，一码对应一台电脑，激活后本机长期可用</span></div>
       <div><b>安装包</b><span>约 150 MB，安装后自动检查更新，有新版本会弹窗说明</span></div>
-      <div><b>版本</b><span>当前 1.0.6，更新内容见「关于 → 检查更新」</span></div>
+      <div><b>版本</b><span>当前 1.0.7，更新内容见「关于 → 检查更新」</span></div>
     </div>
     <p class="note">平台页面改版可能让某个平台的自动填写暂时失效。失效时发布页仍留在账号页面里，手动填完即可；恢复后会在更新说明里写清楚。</p>
+  </section>
+
+  <section class="s-price">
+    <div class="eyebrow">价格</div>
+    <h2>软件版本与插件</h2>
+    <p class="hint">主程序按每个平台能接入的账号数分档；插件单独购买，绑在主卡上使用，主卡换电脑时插件跟着走。</p>
+    <div class="table-wrap">
+      <table class="price">
+        <thead>
+          <tr><th>版本</th><th>每个平台账号</th><th>永久买断</th><th>年卡（365 天）</th><th>适合</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><b>基础版</b></td><td>1 个</td><td class="num">¥298</td><td class="num">¥58</td><td class="mode">个人自媒体</td></tr>
+          <tr><td><b>工作室版</b></td><td>10 个</td><td class="num">¥2,888</td><td class="num">¥498</td><td class="mode">团队 / 工作室</td></tr>
+          <tr><td>体验卡</td><td>1 个</td><td colspan="2" class="mode">激活后 24 小时可用，每台电脑限一次，联系客服领取</td><td class="mode">先试再买</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="table-wrap addon-table">
+      <table class="price">
+        <thead>
+          <tr><th>插件</th><th>功能</th><th>价格</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><b>热点创作</b></td><td class="mode">热点雷达按账号赛道推荐选题，AI 按账号画像生成图文，审核后一键分发</td><td class="num">¥1,888 永久</td></tr>
+          <tr><td><b>模板站采集</b></td><td class="mode">公众号排版里按 ID 从壹伴、135、365 提取模板和素材</td><td class="num">联系客服</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">永久版一次买断、免费更新；年卡到期后买新卡续费。一个卡密绑一台电脑，换电脑先在旧电脑上点「解绑本机」，每月最多 2 次。卡密未激活可退，激活后不退。</p>
+  </section>
+
+  <section class="s-contact">
+    <div class="contact">
+      <img src="images/support-qr.png" width="132" height="132" alt="FanPost 客服微信二维码">
+      <div>
+        <div class="eyebrow">购买与售后</div>
+        <h2>微信扫码联系</h2>
+        <p>购买卡密、领体验卡、开通插件、使用中遇到问题，都可以扫码加微信。反馈问题时请附上平台、图文还是视频，以及发布记录卡片上的提示或截图。</p>
+      </div>
+    </div>
   </section>
 
   <footer>

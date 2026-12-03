@@ -1,6 +1,8 @@
 import type { MpDraftInput } from "../../shared/mp-drafts";
 import type { MpStyleTokens } from "../../shared/mp-style";
 import type { IpInfo } from "../../main/public-ip";
+import type { EnvProgress, EnvState } from "../../main/env-ipc";
+import type { ProxyConfig } from "../../shared/account-env";
 import type { AlbumArticle } from "../../main/grab/album";
 import type { SafetyRules } from "../../shared/safety";
 import type {
@@ -59,6 +61,19 @@ declare global {
       mpImport(kind: "url" | "doc", arg?: string): Promise<{ id: string; data: AppData; imageCount: number; bodyImages: number; previewImages: number; skippedImages: number; sourceKind?: string; note?: string } | undefined>;
       mpCopy(a: MpDraftInput): Promise<{ images: number; skipped: number }>;
       getIp(force?: boolean): Promise<IpInfo>;
+      getEnvs(): Promise<EnvState>;
+      setEnvProxy(id: string, proxy: ProxyConfig | null, keepPassword?: boolean): Promise<EnvState>;
+      bulkEnvProxy(ids: string[], text: string): Promise<EnvState>;
+      checkEnvExit(id: string): Promise<EnvState>;
+      preflightEnv(ids: string[]): Promise<Array<{ accountId: string; text: string }>>;
+      extractProxies(url: string): Promise<string[]>;
+      checkEnvMany(ids: string[]): Promise<EnvState>;
+      clearEnvMany(ids: string[]): Promise<EnvState>;
+      regenerateEnvMany(ids: string[]): Promise<EnvState>;
+      onEnvProgress(callback: (p: EnvProgress) => void): () => void;
+      regenerateEnv(id: string): Promise<EnvState>;
+      setRequireProxy(platform: Platform, value: boolean): Promise<EnvState>;
+      onEnvChanged(callback: () => void): () => void;
       onMpProgress(callback: (text: string) => void): () => void;
       activateLicense(key: string): Promise<LicenseView>;
       activateAddon(key: string): Promise<LicenseView>;
