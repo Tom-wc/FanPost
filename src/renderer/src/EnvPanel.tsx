@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Input, Modal, Popconfirm, Progress, Select, Space, Switch, Table, Tag, Tooltip, Typography, message } from "antd";
+import { Button, Input, Modal, Popconfirm, Progress, Select, Space, Switch, Table, Tooltip, Typography, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { Account, AppData, Platform } from "../../shared/types";
 import { ENV_STATUS_LABELS, envStatus, fingerprintFor, localPeers, parseProxy, requiresProxy, type EnvStatus } from "../../shared/account-env";
@@ -17,13 +17,15 @@ const errText = (e: unknown) =>
 const PROXY_HINT = "支持 socks5://账号:密码@IP:端口、http://IP:端口、IP:端口:账号:密码";
 const PAGE_SIZE = 20;
 const STATUS_ORDER: EnvStatus[] = ["missing", "error", "shared", "moved", "unchecked", "ok", "direct"];
-const STATUS_COLORS: Record<EnvStatus, string> = { missing: "red", error: "red", shared: "orange", moved: "gold", unchecked: "default", ok: "green", direct: "default" };
+const STATUS_TONES: Record<EnvStatus, string> = { missing: "bad", error: "bad", shared: "warn", moved: "warn", unchecked: "idle", ok: "good", direct: "idle" };
+const LOCAL_LABEL = "本机网络";
 
 interface Row {
   account: Account;
   status: EnvStatus;
   proxyLabel: string;
-  exitText: string;
+  exitIp: string;
+  exitRegion: string;
   device: string;
   error?: string;
   health?: HealthStats;
@@ -37,10 +39,22 @@ function StabilityCell({ health }: { health?: HealthStats }) {
   const tip = "最近 " + health.total + " 次检测成功 " + pct + "%" + (health.avgMs ? "，平均 " + health.avgMs + " ms" : "") + (health.failStreak ? "，已连续失败 " + health.failStreak + " 次" : "");
   return (
     <Tooltip title={tip}>
-      <span className={"env-cell num" + (health.okRate < SHAKY_RATE || health.failStreak ? " setting-warn" : "")}>
-        {pct}%{health.avgMs ? " · " + health.avgMs + "ms" : ""}
+      <span className={"env-health" + (health.okRate < SHAKY_RATE || health.failStreak ? " shaky" : "")}>
+        <i><em style={{ width: pct + "%" }} /></i>
+        <span className="num">{pct}%{health.avgMs ? " · " + health.avgMs + "ms" : ""}</span>
       </span>
     </Tooltip>
+  );
+}
+
+function ExitCell({ row }: { row: Row }) {
+  if (row.error) return <span className="env-cell setting-warn">{row.error}</span>;
+  if (!row.exitIp) return <span className="muted">—</span>;
+  return (
+    <span className="env-exit">
+      <b className="num">{row.exitIp}</b>
+      {row.exitRegion && <small>{row.exitRegion}</small>}
+    </span>
   );
 }
 
@@ -59,8 +73,9 @@ function buildRows(accounts: Account[], state: EnvState): Row[] {
     return {
       account,
       status,
-      proxyLabel: env?.proxy?.label || "本机网络",
-      exitText: exit?.ip ? exit.ip + (exit.region ? " · " + exit.region.replace(/^中国 /, "") : "") : "",
+      proxyLabel: env?.proxy?.label || LOCAL_LABEL,
+      exitIp: exit?.ip || "",
+      exitRegion: (exit?.region || "").replace(/^中国 /, ""),
       device: fp ? fp.cores + "核 " + fp.screen.width + "×" + fp.screen.height + " " + gpuShort(fp.gpu.renderer) : "首次打开时生成",
       error: exit?.error,
       health: env?.proxy ? healthStats(env.health) : undefined,
@@ -77,10 +92,13 @@ function PublicIpHint() {
       .catch(() => setIp(""));
   }, []);
   return (
-    <p className="muted env-whitelist">
-      本机公网 IP：{ip ? <Typography.Text copyable code className="num">{ip}</Typography.Text> : "查询中…"}
-      。代理商用「白名单」验证的，先把这个 IP 加进代理商后台的白名单；用账号密码验证的不用管。
-    </p>
+    <div className="env-whitelist">
+      <span className="env-whitelist-ip">
+        <small>本机公网 IP</small>
+        {ip ? <Typography.Text copyable code className="num">{ip}</Typography.Text> : <span className="muted">查询中…</span>}
+      </span>
+      <p>代理商用「白名单」验证的，先把这个 IP 加进代理商后台的白名单；用账号密码验证的不用管。</p>
+    </div>
   );
 }
 
@@ -101,8 +119,8 @@ function ExtractRow({ need, onLines }: { need: number; onLines: (lines: string[]
   };
   return (
     <Space.Compact className="env-extract">
-      <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="代理商给的提取链接（API 链接），长效 IP 提取一次就行" onPressEnter={() => void run()} />
-      <Button loading={busy} disabled={!url.trim()} onClick={() => void run()}>提取</Button>
+      <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="代理商后台生成的 API 链接，长效 IP 提取一次就行" onPressEnter={() => void run()} />
+      <Button type="primary" ghost loading={busy} disabled={!url.trim()} onClick={() => void run()}>提取</Button>
     </Space.Compact>
   );
 }
@@ -130,14 +148,25 @@ function ProxyModal({ targets, onClose, onChange }: { targets: Account[]; onClos
     }
   };
   const names = targets.map((a) => platformMap[a.platform].name + "·" + accountLabel(a));
-  return (
-    <Modal open={!!targets.length} title={single ? "给「" + names[0] + "」绑代理" : "给 " + targets.length + " 个号批量绑代理"} okText="保存并测试" confirmLoading={busy} onOk={() => void submit()} onCancel={onClose} destroyOnHidden>
-      {!single && <p className="muted env-order">一行一条，按顺序分配：{names.join("、")}</p>}
-      <ExtractRow need={targets.length} onLines={(lines) => setText(lines.join("\n"))} />
-      <Input.TextArea autoSize={{ minRows: single ? 2 : 5, maxRows: 14 }} value={text} onChange={(e) => setText(e.target.value)} placeholder={PROXY_HINT} />
-      <PublicIpHint />
+  const title = (
+    <div className="env-modal-head">
       <PromoSlotView slot="env" variant="strip" />
-      <p className="muted">同一平台的号别共用一个 IP；不同平台的号共用没关系。代理断了发布页会打不开，不会偷偷走本机网络。</p>
+      <span>{single ? "给「" + names[0] + "」绑代理" : "给 " + targets.length + " 个号批量绑代理"}</span>
+    </div>
+  );
+  return (
+    <Modal open={!!targets.length} title={title} width={560} className="env-modal" okText="保存并测试" confirmLoading={busy} onOk={() => void submit()} onCancel={onClose} destroyOnHidden>
+      {!single && <p className="muted env-order">一行一条，按顺序分配：{names.join("、")}</p>}
+      <div className="env-field">
+        <label>提取链接</label>
+        <ExtractRow need={targets.length} onLines={(lines) => setText(lines.join("\n"))} />
+      </div>
+      <div className="env-field">
+        <label>代理{single ? "" : "（一行一条）"}<small>提取后自动填好，也可以直接粘贴</small></label>
+        <Input.TextArea autoSize={{ minRows: single ? 2 : 5, maxRows: 14 }} value={text} onChange={(e) => setText(e.target.value)} placeholder={PROXY_HINT} />
+      </div>
+      <PublicIpHint />
+      <p className="env-modal-note">同一平台的号别共用一个 IP，不同平台共用没关系。代理断了发布页会打不开，不会偷偷走本机网络。</p>
     </Modal>
   );
 }
@@ -146,16 +175,21 @@ function RequireSwitches({ state, counts, onChange }: { state: EnvState; counts:
   const list = platforms.filter((p) => counts.get(p.id));
   if (!list.length) return null;
   return (
-    <div className="env-require">
-      <span className="muted">同平台两个以上的号都走本机网络时发布前提醒：</span>
-      {list.map((p) => (
-        <label key={p.id} className="env-require-item">
-          <PlatformLogo platform={p.id} />
-          <span>{p.name}</span>
-          <Switch size="small" checked={requiresProxy(state.requireProxy, p.id)} onChange={(v) => void window.fanpost.setRequireProxy(p.id, v).then(onChange).catch((e) => message.error(errText(e)))} />
-        </label>
-      ))}
-    </div>
+    <section className="env-require">
+      <header>
+        <b>发布前提醒</b>
+        <span className="muted">同平台两个以上的号都走本机网络时提醒；每个平台留一个号走本机网络不会提醒</span>
+      </header>
+      <div className="env-require-list">
+        {list.map((p) => (
+          <label key={p.id} className="env-require-item">
+            <PlatformLogo platform={p.id} />
+            <span>{p.name}</span>
+            <Switch size="small" checked={requiresProxy(state.requireProxy, p.id)} onChange={(v) => void window.fanpost.setRequireProxy(p.id, v).then(onChange).catch((e) => message.error(errText(e)))} />
+          </label>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -189,7 +223,7 @@ export function EnvPanel({ data }: { data: AppData }) {
   const q = query.trim().toLowerCase();
   const visible = byPlatform
     .filter((r) => status === "all" || r.status === status)
-    .filter((r) => !q || [accountLabel(r.account), r.account.name, r.proxyLabel, r.exitText].some((t) => t.toLowerCase().includes(q)));
+    .filter((r) => !q || [accountLabel(r.account), r.account.name, r.proxyLabel, r.exitIp, r.exitRegion].some((t) => t.toLowerCase().includes(q)));
   const byId = new Map(data.accounts.map((a) => [a.id, a]));
   const picked = selected.map((id) => byId.get(id)).filter((a): a is Account => !!a);
   const runMany = async (work: () => Promise<EnvState>, ok: string) => {
@@ -225,12 +259,12 @@ export function EnvPanel({ data }: { data: AppData }) {
       width: 120,
       render: (_, r) => (
         <Tooltip title={r.error}>
-          <Tag color={STATUS_COLORS[r.status]}>{ENV_STATUS_LABELS[r.status]}</Tag>
+          <span className={"env-state env-state-" + STATUS_TONES[r.status]}>{ENV_STATUS_LABELS[r.status]}</span>
         </Tooltip>
       ),
     },
-    { title: "网络", key: "proxy", render: (_, r) => <span className="env-cell">{r.proxyLabel}</span> },
-    { title: "出口 IP", key: "exit", render: (_, r) => <span className="env-cell num">{r.exitText || (r.error ? <span className="setting-warn">{r.error}</span> : <span className="muted">—</span>)}</span> },
+    { title: "网络", key: "proxy", render: (_, r) => (r.proxyLabel === LOCAL_LABEL ? <span className="muted">—</span> : <span className="env-cell num">{r.proxyLabel}</span>) },
+    { title: "出口 IP", key: "exit", render: (_, r) => <ExitCell row={r} /> },
     { title: "稳定性", key: "health", width: 110, render: (_, r) => <StabilityCell health={r.health} /> },
     { title: "设备", key: "device", responsive: ["xl"], render: (_, r) => <span className="env-cell muted">{r.device}</span> },
     {
@@ -239,7 +273,7 @@ export function EnvPanel({ data }: { data: AppData }) {
       width: 168,
       render: (_, r) => (
         <span className="env-ops">
-          <Button size="small" type="link" onClick={() => setEditing([r.account])}>{r.proxyLabel === "本机网络" ? "绑代理" : "换代理"}</Button>
+          <Button size="small" type="link" onClick={() => setEditing([r.account])}>{r.proxyLabel === LOCAL_LABEL ? "绑代理" : "换代理"}</Button>
           <Button size="small" type="link" onClick={() => void runMany(() => window.fanpost.checkEnvMany([r.account.id]), "已测出口")}>测出口</Button>
         </span>
       ),
@@ -252,7 +286,6 @@ export function EnvPanel({ data }: { data: AppData }) {
   return (
     <div className="env-page">
       <RequireSwitches state={state} counts={counts} onChange={setState} />
-      <PromoSlotView slot="env" variant="strip" />
       <div className="env-toolbar">
         <Select
           className="env-platform"
