@@ -53,40 +53,35 @@ export function AddNetwork({ platform, peers, create, onReady, onSkip }: AddNetw
 
   return (
     <div className="an-step">
-      <div className="pp-head">
-        <span className="kb-eyebrow">NETWORK</span>
-        <PromoSlotView slot="env" variant="strip" />
-        <h2 className="an-title">
-          <PlatformLogo platform={platform} />
-          先给第 {peers + 1} 个{name}号配网络
-        </h2>
-        <p>
-          {name}已经有 {peers} 个号在用本机网络。同平台多个号共用一个 IP 容易被关联，平台也会记住登录时的 IP，所以建议登录前就给这个号绑独立 IP，第一次登录就走代理。
-        </p>
+      <PromoSlotView slot="env" variant="strip" />
+      <div className="an-head">
+        <PlatformLogo platform={platform} />
+        <h2>给第 {peers + 1} 个{name}号配网络</h2>
       </div>
-      <div className="an-proxy">
-        <div className="env-field">
-          <label>提取链接</label>
-          <ExtractRow need={1} onLines={(lines) => setText(lines[0] || "")} />
-        </div>
-        <div className="env-field">
-          <label>
-            代理<small>提取后自动填好，也可以直接粘贴</small>
-          </label>
-          <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} value={text} onChange={(e) => setText(e.target.value)} placeholder={PROXY_HINT} />
-        </div>
-        <PublicIpHint />
-        {failure && (
-          <Alert
-            type="warning"
-            showIcon
-            message={"代理没测通：" + failure}
-            description="核对代理地址和账号密码；白名单验证的，先把上面的本机公网 IP 加进代理商后台。改好再测一次，或者先用本机网络登录。"
-          />
-        )}
+      <p className="an-intro">
+        {name}已经有 {peers} 个号在用本机网络。同平台多个号共用一个 IP 容易被关联，平台也会记住登录时的 IP，所以建议登录前就给这个号绑独立 IP，第一次登录就走代理。
+      </p>
+      <div className="env-field">
+        <label>提取链接</label>
+        <ExtractRow need={1} onLines={(lines) => setText(lines[0] || "")} />
       </div>
+      <div className="env-field">
+        <label>
+          代理<small>提取后自动填好，也可以直接粘贴</small>
+        </label>
+        <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} value={text} onChange={(e) => setText(e.target.value)} placeholder={PROXY_HINT} />
+      </div>
+      <PublicIpHint />
+      {failure && (
+        <Alert
+          type="warning"
+          showIcon
+          message={"代理没测通：" + failure}
+          description="核对代理地址和账号密码；白名单验证的，先把上面的本机公网 IP 加进代理商后台。改好再测一次，或者先用本机网络登录。"
+        />
+      )}
+      <p className="env-modal-note">不配置就用本机网络登录，以后可以在「设置 → 账号环境」补绑。</p>
       <div className="an-actions">
-        <span className="muted">不配置就用本机网络登录，以后可以在「设置 → 账号环境」补绑</span>
         <Button onClick={() => void skip()} loading={busy === "local"} disabled={!!busy}>
           暂不配置，直接登录
         </Button>

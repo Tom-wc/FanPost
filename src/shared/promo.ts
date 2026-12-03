@@ -28,6 +28,7 @@ export interface Notice {
 
 export const DEFAULT_PROMOS: PromoItem[] = [
   { id: "lcofo", slot: "about", title: "发票打印助手", desc: "电子发票批量合并、自动统计、一键打印，免费在线使用", url: "https://lcofo.cn", ad: false },
+  { id: "qg-proxy-about", slot: "about", title: "青果网络代理 IP", desc: "国内长效静态 IP，多号各绑一条，开通后把提取链接贴到「设置 → 账号环境」就能用", url: "https://www.qg.net/xdgqdmfd", ad: true },
 ];
 
 export const DEFAULT_ENV_PROMOS: PromoItem[] = [
@@ -81,7 +82,24 @@ export function parseNotices(raw: unknown, now: number): Notice[] {
   return out;
 }
 
+const AD_HOSTS = ["qg.net", "oojj.top"];
+
+export function promoIsAd(p: PromoItem): boolean {
+  if (p.ad) return true;
+  try {
+    const host = new URL(p.url).hostname.replace(/^www\./, "");
+    return AD_HOSTS.includes(host);
+  } catch {
+    return false;
+  }
+}
+
 export function promosFor(list: PromoItem[], slot: PromoSlot): PromoItem[] {
   const found = list.filter((p) => p.slot === slot);
+  if (slot === "about") {
+    const ids = new Set(found.map((p) => p.id));
+    const urls = new Set(found.map((p) => p.url));
+    return [...found, ...DEFAULT_PROMOS.filter((p) => p.slot === slot && !ids.has(p.id) && !urls.has(p.url))];
+  }
   return slot === "env" && !found.length ? DEFAULT_ENV_PROMOS : found;
 }

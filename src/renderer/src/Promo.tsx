@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Alert, Button, message } from "antd";
 import { LinkOutlined } from "@ant-design/icons";
 import type { AppInfoView } from "../../shared/app-info";
-import { DEFAULT_PROMOS, promosFor, type Notice, type PromoItem, type PromoSlot } from "../../shared/promo";
+import { DEFAULT_PROMOS, promoIsAd, promosFor, type Notice, type PromoItem, type PromoSlot } from "../../shared/promo";
 
 let cached: AppInfoView | undefined;
 let loadedAt = 0;
@@ -62,7 +62,7 @@ function PromoCard({ p }: { p: PromoItem }) {
         <b>{p.title}</b>
         {p.desc && <small>{p.desc}</small>}
       </span>
-      {p.ad && <em className="promo-tag">推广</em>}
+      {promoIsAd(p) && <em className="promo-tag">推广</em>}
     </button>
   );
 }
