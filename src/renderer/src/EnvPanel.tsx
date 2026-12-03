@@ -194,8 +194,8 @@ function RequireSwitches({ state, counts, onChange }: { state: EnvState; counts:
   return (
     <section className="env-require">
       <header>
-        <b>发布前提醒</b>
-        <span className="muted">同平台两个以上的号都走本机网络时提醒；每个平台留一个号走本机网络不会提醒</span>
+        <b>多号共用本机网络提醒</b>
+        <span className="muted">打开的平台，两个以上的号都走本机网络时，发布前提醒并在表格标「未绑」；留一个号走本机网络不提醒。绑了代理的号连不上、IP 变了、撞 IP，不管开没开都会提醒</span>
       </header>
       <div className="env-require-list">
         {list.map((p) => (
