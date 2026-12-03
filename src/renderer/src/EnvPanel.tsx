@@ -10,6 +10,11 @@ import { PlatformLogo } from "./PlatformLogo";
 import { healthStats, type HealthStats } from "../../shared/env-health";
 import { PromoSlotView } from "./Promo";
 import { HelpLink } from "./Tutorial";
+import { useLicenseView } from "./AddonPanel";
+import { requestUpgrade } from "./LicensePanel";
+
+const STUDIO_PITCH = "工作室版每个平台可以加 10 个号，配合账号环境给每个号绑独立 IP 和独立设备，适合多号运营。";
+const SOLO_LIMIT = 1;
 
 const errText = (e: unknown) =>
   String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
@@ -171,6 +176,18 @@ function ProxyModal({ targets, onClose, onChange }: { targets: Account[]; onClos
   );
 }
 
+function SoloNote() {
+  return (
+    <section className="env-solo">
+      <p>
+        <b>基础版每个平台一个号，直接走本机网络就行，一般不用配。</b>
+        <span className="muted">IP 被平台限制、或者要固定在某个地区登录时，再给那个号绑代理。设备环境每个号都自动生效。</span>
+      </p>
+      <Button size="small" type="link" onClick={() => requestUpgrade(STUDIO_PITCH)}>多号运营要每号独立 IP → 升级工作室版</Button>
+    </section>
+  );
+}
+
 function RequireSwitches({ state, counts, onChange }: { state: EnvState; counts: Map<Platform, number>; onChange: (s: EnvState) => void }) {
   const list = platforms.filter((p) => counts.get(p.id));
   if (!list.length) return null;
@@ -202,6 +219,8 @@ export function EnvPanel({ data }: { data: AppData }) {
   const [editing, setEditing] = useState<Account[]>([]);
   const [progress, setProgress] = useState<EnvProgress>();
   const [busy, setBusy] = useState(false);
+  const license = useLicenseView();
+  const solo = !!license && license.limit <= SOLO_LIMIT;
   const load = () =>
     window.fanpost
       .getEnvs()
@@ -285,7 +304,7 @@ export function EnvPanel({ data }: { data: AppData }) {
   ];
   return (
     <div className="env-page">
-      <RequireSwitches state={state} counts={counts} onChange={setState} />
+      {solo ? <SoloNote /> : <RequireSwitches state={state} counts={counts} onChange={setState} />}
       <div className="env-toolbar">
         <Select
           className="env-platform"
@@ -306,7 +325,7 @@ export function EnvPanel({ data }: { data: AppData }) {
         <Input.Search className="env-search" allowClear placeholder="搜账号、代理、IP" value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
       {progress && <Progress percent={Math.round((progress.done / Math.max(1, progress.total)) * 100)} size="small" format={() => progress.done + " / " + progress.total} />}
-      <div className={"env-batch" + (picked.length ? " on" : "")}>
+      {!solo && <div className={"env-batch" + (picked.length ? " on" : "")}>
         <span>{picked.length ? "已选 " + picked.length + " 个号" : "勾选账号后可批量操作"}</span>
         <Button size="small" disabled={!picked.length || busy} onClick={() => setEditing(picked)}>批量绑代理</Button>
         <Button size="small" disabled={!picked.length || busy} onClick={() => void runMany(() => window.fanpost.checkEnvMany(picked.map((a) => a.id)), "检测完成")}>测出口</Button>
@@ -317,13 +336,13 @@ export function EnvPanel({ data }: { data: AppData }) {
           <Button size="small" disabled={!picked.length || busy}>换设备</Button>
         </Popconfirm>
         {!!picked.length && <Button size="small" type="text" onClick={() => setSelected([])}>取消选择</Button>}
-      </div>
+      </div>}
       <Table
         size="small"
         rowKey={(r) => r.account.id}
         dataSource={visible}
         columns={columns}
-        rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)), preserveSelectedRowKeys: true }}
+        rowSelection={solo ? undefined : { selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)), preserveSelectedRowKeys: true }}
         pagination={{ pageSize: PAGE_SIZE, hideOnSinglePage: true, showSizeChanger: false }}
         locale={{ emptyText: <div className="empty-block">没有符合条件的账号</div> }}
       />
