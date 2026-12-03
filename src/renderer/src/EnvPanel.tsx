@@ -16,10 +16,10 @@ import { requestUpgrade } from "./LicensePanel";
 const STUDIO_PITCH = "工作室版每个平台可以加 10 个号，配合账号环境给每个号绑独立 IP 和独立设备，适合多号运营。";
 const SOLO_LIMIT = 1;
 
-const errText = (e: unknown) =>
+export const errText = (e: unknown) =>
   String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
-const PROXY_HINT = "支持 socks5://账号:密码@IP:端口、http://IP:端口、IP:端口:账号:密码";
+export const PROXY_HINT = "支持 socks5://账号:密码@IP:端口、http://IP:端口、IP:端口:账号:密码";
 const PAGE_SIZE = 20;
 const STATUS_ORDER: EnvStatus[] = ["missing", "error", "shared", "moved", "unchecked", "ok", "direct"];
 const STATUS_TONES: Record<EnvStatus, string> = { missing: "bad", error: "bad", shared: "warn", moved: "warn", unchecked: "idle", ok: "good", direct: "idle" };
@@ -88,7 +88,7 @@ function buildRows(accounts: Account[], state: EnvState): Row[] {
   });
 }
 
-function PublicIpHint() {
+export function PublicIpHint() {
   const [ip, setIp] = useState("");
   useEffect(() => {
     window.fanpost
@@ -107,7 +107,7 @@ function PublicIpHint() {
   );
 }
 
-function ExtractRow({ need, onLines }: { need: number; onLines: (lines: string[]) => void }) {
+export function ExtractRow({ need, onLines }: { need: number; onLines: (lines: string[]) => void }) {
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const run = async () => {

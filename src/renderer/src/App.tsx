@@ -32,6 +32,9 @@ import { PublishRecords } from "./PublishRecords";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { AccountBoard } from "./AccountBoard";
 import { PlatformPicker } from "./PlatformPicker";
+import { AddNetwork } from "./AddNetwork";
+import { useLicenseView } from "./AddonPanel";
+import { shouldAskNetwork } from "../../shared/account-env";
 import { SettingsPage } from "./SettingsPage";
 import { UpgradeModal, handleQuota } from "./LicensePanel";
 import { DEFAULT_SETTINGS, accountLabel, countByPlatform } from "../../shared/accounts";
@@ -82,6 +85,7 @@ function Main({ themeId, setThemeId }: { themeId: ThemeId; setThemeId: (id: Them
     [active, setActive] = useState<string>(),
     [tabs, setTabs] = useState<string[]>([]),
     [addOpen, setAddOpen] = useState(false),
+    [netFor, setNetFor] = useState<Platform>(),
     [notifyOpen, setNotifyOpen] = useState(false),
     [statOpen, setStatOpen] = useState<StatKind>(),
     [overlays, setOverlays] = useState<string[]>([]),
@@ -89,6 +93,8 @@ function Main({ themeId, setThemeId }: { themeId: ThemeId; setThemeId: (id: Them
     host = useRef<HTMLDivElement>(null),
     guard = useRef<LeaveGuard | undefined>(undefined);
   const leave = useLeaveConfirm(guard);
+  const pending = useRef<Account | undefined>(undefined);
+  const license = useLicenseView();
   const go = async (next: Page) => {
     if (next === page) return true;
     if (!(await leave.confirm())) return false;
@@ -213,20 +219,45 @@ function Main({ themeId, setThemeId }: { themeId: ThemeId; setThemeId: (id: Them
     setTimeout(() => window.fanpost.showBrowser(ids[0], "reveal"), 80);
     if (picked.length > 1) message.info("已打开 " + picked.length + " 个账号的页面，点上方标签逐个切换");
   }
-  async function add(platform: Platform) {
-    let result: AppData;
+  async function create(platform: Platform): Promise<Account | undefined> {
+    if (pending.current) return pending.current;
     try {
-      result = await window.fanpost.addAccount({ platform });
+      const result = await window.fanpost.addAccount({ platform });
+      setData(result);
+      const account = result.accounts.at(-1);
+      pending.current = account;
+      return account;
     } catch (e) {
-      setAddOpen(false);
+      closeAdd();
       if (!handleQuota(e)) message.error(String(e instanceof Error ? e.message : e));
-      return;
+      return undefined;
     }
-    const account = result.accounts.at(-1)!;
-    setData(result);
+  }
+  function closeAdd() {
     setAddOpen(false);
+    setNetFor(undefined);
+  }
+  async function openLogin(account: Account) {
+    pending.current = undefined;
+    closeAdd();
     await choose(account);
     message.info("请在平台官方页面扫码登录，登录后会自动读取账号名称");
+  }
+  async function loginLocal(platform: Platform) {
+    const made = pending.current;
+    if (made) await window.fanpost.setEnvProxy(made.id, null).catch(() => undefined);
+    const account = made || (await create(platform));
+    if (account) await openLogin(account);
+  }
+  async function add(platform: Platform) {
+    pending.current = undefined;
+    const full = !!license && (accountCounts[platform] || 0) >= license.limit;
+    if (!full && shouldAskNetwork(platform, data.accounts)) {
+      setNetFor(platform);
+      setAddOpen(true);
+      return;
+    }
+    await loginLocal(platform);
   }
   const showAccount = async (id: string) => {
     const a = data.accounts.find((x) => x.id === id);
@@ -383,17 +414,31 @@ function Main({ themeId, setThemeId }: { themeId: ThemeId; setThemeId: (id: Them
         footer={null}
         className="pp-modal"
         onCancel={async () => {
+          if (netFor) return loginLocal(netFor);
           setAddOpen(false);
           if (active) await window.fanpost.showBrowser(active);
         }}
+        destroyOnHidden
       >
-        <div className="pp-head">
-          <span className="kb-eyebrow">CONNECT</span>
-          <h2>接入一个平台账号</h2>
-          <p>选好平台后直接打开官方扫码页，用手机 App 扫码登录。账号密码不经过软件，同一平台可以接入多个账号，登录互不影响。</p>
-        </div>
-        <PlatformPicker counts={accountCounts} onPick={(p) => void add(p)} />
-        <p className="pp-foot">公众号不在这里接入：左侧「公众号」页单独配置，走微信官方接口。</p>
+        {netFor ? (
+          <AddNetwork
+            platform={netFor}
+            peers={data.accounts.filter((a) => a.platform === netFor && a.id !== pending.current?.id).length}
+            create={() => create(netFor)}
+            onReady={(a) => void openLogin(a)}
+            onSkip={() => loginLocal(netFor)}
+          />
+        ) : (
+          <>
+            <div className="pp-head">
+              <span className="kb-eyebrow">CONNECT</span>
+              <h2>接入一个平台账号</h2>
+              <p>选好平台后直接打开官方扫码页，用手机 App 扫码登录。账号密码不经过软件，同一平台可以接入多个账号，登录互不影响。</p>
+            </div>
+            <PlatformPicker counts={accountCounts} onPick={(p) => void add(p)} />
+            <p className="pp-foot">公众号不在这里接入：左侧「公众号」页单独配置，走微信官方接口。</p>
+          </>
+        )}
       </Modal>
     </div>
   );

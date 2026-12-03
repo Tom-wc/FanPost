@@ -301,6 +301,10 @@ export function preflightIssues(input: PreflightInput): EnvIssue[] {
   return [...issues, { level: "warn", text }];
 }
 
+export function shouldAskNetwork(platform: Platform, accounts: { platform: Platform }[]): boolean {
+  return accounts.some((a) => a.platform === platform);
+}
+
 export function normalizeRequireProxy(value: unknown, legacyStrict: unknown): RequireProxyMap {
   if (value && typeof value === "object") {
     const raw = value as Record<string, unknown>;

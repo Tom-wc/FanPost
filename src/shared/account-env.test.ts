@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  shouldAskNetwork,
   envIssues,
   envStatus,
   normalizeRequireProxy,
@@ -186,4 +187,11 @@ test("envStatus reports the most urgent state first", () => {
   assert.equal(envStatus({ env: { seed: 1, proxy, exit: { ip: "", checkedAt: "", error: "x" } }, required: true, shared: true }), "error");
   assert.equal(envStatus({ env: { seed: 1, proxy, exit: { ip: "2.2.2.2", checkedAt: "" } }, required: true, shared: true }), "shared");
   assert.equal(envStatus({ env: { seed: 1, proxy, exit: { ip: "2.2.2.2", checkedAt: "", previousIp: "3.3.3.3" } }, required: true, shared: false }), "moved");
+});
+
+test("asks for a network only when the platform already has an account", () => {
+  const accounts = [{ platform: "xiaohongshu" as const }, { platform: "douyin" as const }];
+  assert.equal(shouldAskNetwork("xiaohongshu", accounts), true);
+  assert.equal(shouldAskNetwork("kuaishou", accounts), false);
+  assert.equal(shouldAskNetwork("kuaishou", []), false);
 });
