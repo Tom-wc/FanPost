@@ -20,7 +20,10 @@ export function DraftList({
   const drafts = useMemo(() => data.savedDrafts.filter((d) => d.type === type), [data.savedDrafts, type]);
   const [picked, setPicked] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const ready = (d: SavedDraft) => d.mediaPaths.length > 0 && d.accountIds.length > 0 && !!d.title.trim();
+  const live = picked.filter((id) => drafts.some((d) => d.id === id));
+  const sendable = drafts.filter((d) => live.includes(d.id) && ready(d)).map((d) => d.id);
   const publish = async (ids: string[]) => {
     setSending(true);
     try {
@@ -41,6 +44,19 @@ export function DraftList({
       message.success("草稿已删除");
     } catch (error) {
       message.error("删除草稿失败：" + (error instanceof Error ? error.message : String(error)));
+    }
+  };
+  const removeMany = async (ids: string[]) => {
+    setDeleting(true);
+    try {
+      const r = await window.fanpost.removeDrafts(ids);
+      setData(r.data);
+      setPicked([]);
+      message.success("已删除 " + r.removed + " 条草稿");
+    } catch (error) {
+      message.error("删除草稿失败：" + (error instanceof Error ? error.message.replace(/^Error invoking remote method [^:]+: (Error: )?/, "") : String(error)));
+    } finally {
+      setDeleting(false);
     }
   };
   const platformsOf = (d: SavedDraft) =>
@@ -107,21 +123,26 @@ export function DraftList({
     <section className="panel records">
       <header className="panel-head">
         <h3>草稿箱</h3>
-        <span className="muted">勾选后可一键发布；点「继续编辑」回到发布页接着填</span>
+        <span className="muted">勾选后可一键发布或一键删除；点「继续编辑」回到发布页接着填</span>
         <span className="draft-bulk">
-          <Button size="small" onClick={() => setPicked(picked.length ? [] : drafts.filter(ready).map((d) => d.id))} disabled={!drafts.some(ready)}>
-            {picked.length ? "取消全选" : "全选"}
+          <Button size="small" onClick={() => setPicked(live.length ? [] : drafts.map((d) => d.id))} disabled={!drafts.length}>
+            {live.length ? "取消全选" : "全选"}
           </Button>
-          <Popconfirm title={"一键发布选中的 " + picked.length + " 条草稿？"} description="按顺序逐条自动填写并发布，图文在前视频在后" okText="发布" cancelText="取消" disabled={!picked.length} onConfirm={() => publish(picked)}>
-            <Button size="small" type="primary" icon={<SendOutlined />} loading={sending} disabled={!picked.length}>
-              一键发布{picked.length ? " " + picked.length + " 条" : ""}
+          <Popconfirm title={"删除选中的 " + live.length + " 条草稿？"} description="删除后不能恢复" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" disabled={!live.length} onConfirm={() => removeMany(live)}>
+            <Button size="small" danger icon={<DeleteOutlined />} loading={deleting} disabled={!live.length}>
+              一键删除{live.length ? " " + live.length + " 条" : ""}
+            </Button>
+          </Popconfirm>
+          <Popconfirm title={"一键发布选中的 " + sendable.length + " 条草稿？"} description={"按顺序逐条自动填写并发布，图文在前视频在后" + (live.length > sendable.length ? "；" + (live.length - sendable.length) + " 条缺素材/标题/账号会跳过" : "")} okText="发布" cancelText="取消" disabled={!sendable.length} onConfirm={() => publish(sendable)}>
+            <Button size="small" type="primary" icon={<SendOutlined />} loading={sending} disabled={!sendable.length}>
+              一键发布{sendable.length ? " " + sendable.length + " 条" : ""}
             </Button>
           </Popconfirm>
         </span>
       </header>
       <Table
         rowKey="id"
-        rowSelection={{ selectedRowKeys: picked, onChange: (keys) => setPicked(keys as string[]), getCheckboxProps: (d: SavedDraft) => ({ disabled: !ready(d) }) }}
+        rowSelection={{ selectedRowKeys: live, onChange: (keys) => setPicked(keys as string[]) }}
         dataSource={drafts}
         columns={cols}
         pagination={{ pageSize: 8, hideOnSinglePage: true }}

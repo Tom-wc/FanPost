@@ -10,6 +10,7 @@ import { writeBrowserLog } from "./log-bus";
 
 export const ENV_PATROL_FIRST_DELAY_MS = 3 * 60 * 1000;
 export const ENV_PATROL_INTERVAL_MS = 30 * 60 * 1000;
+export const ENV_RECOVER_INTERVAL_MS = 2 * 60 * 1000;
 const PATROL_LANES = 2;
 
 interface PatrolDeps {
@@ -48,13 +49,16 @@ async function watchPublicIp({ envs, notifier }: PatrolDeps) {
   if (notice) await notifier.notify({ ...notice, kind: "env_health" });
 }
 
-export async function runEnvPatrol(deps: PatrolDeps) {
+export async function runEnvPatrol(deps: PatrolDeps, onlyDown = false) {
   if (running) return;
   running = true;
   try {
-    const queue = deps.accounts().filter((a) => deps.envs.envOf(a.id).proxy);
+    const queue = deps.accounts().filter((a) => {
+      const env = deps.envs.envOf(a.id);
+      return env.proxy && (!onlyDown || env.alert?.kind === "error");
+    });
     if (!queue.length) return;
-    await watchPublicIp(deps).catch((e) => writeBrowserLog("env-patrol-ip-error " + String(e)));
+    if (!onlyDown) await watchPublicIp(deps).catch((e) => writeBrowserLog("env-patrol-ip-error " + String(e)));
     const lane = async () => {
       for (let a = queue.shift(); a; a = queue.shift()) await deps.envs.checkExit(a.id).catch((e) => writeBrowserLog("env-patrol-check-error account=" + a.id + " " + String(e)));
     };
@@ -66,10 +70,17 @@ export async function runEnvPatrol(deps: PatrolDeps) {
   }
 }
 
-export function scheduleEnvPatrol(deps: PatrolDeps, delay = ENV_PATROL_FIRST_DELAY_MS) {
+const hasDown = (deps: PatrolDeps) => deps.accounts().some((a) => deps.envs.envOf(a.id).alert?.kind === "error");
+
+export function scheduleEnvPatrol(deps: PatrolDeps, delay = ENV_PATROL_FIRST_DELAY_MS, sinceFull = 0) {
   setTimeout(() => {
-    void runEnvPatrol(deps)
+    const full = sinceFull + delay >= ENV_PATROL_INTERVAL_MS || delay === ENV_PATROL_FIRST_DELAY_MS;
+    void runEnvPatrol(deps, !full)
       .catch((e) => writeBrowserLog("env-patrol-error " + String(e)))
-      .finally(() => scheduleEnvPatrol(deps, ENV_PATROL_INTERVAL_MS));
+      .finally(() => {
+        const elapsed = full ? 0 : sinceFull + delay;
+        const next = hasDown(deps) ? ENV_RECOVER_INTERVAL_MS : ENV_PATROL_INTERVAL_MS - elapsed;
+        scheduleEnvPatrol(deps, Math.max(ENV_RECOVER_INTERVAL_MS, next), elapsed);
+      });
   }, delay);
 }

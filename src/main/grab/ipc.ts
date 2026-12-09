@@ -15,7 +15,7 @@ interface Deps {
   onHealth: (h: MpHealthView) => void;
 }
 
-const CHANNELS = ["grab:url", "note:template", "note:import", "grab:album", "grab:batch", "grab:doc", "mp:save", "mp:clear", "mp:store", "mp:remove", "mp:import", "mp:draft", "mp:copy"];
+const CHANNELS = ["grab:url", "note:template", "note:import", "grab:album", "grab:batch", "grab:doc", "mp:save", "mp:clear", "mp:store", "mp:remove", "mp:import", "mp:draft", "mp:copy", "pack:scan", "pack:commit", "pack:open-media"];
 
 export function registerGrabIpc(_deps: Deps) {
   for (const channel of CHANNELS) ipcMain.handle(channel, () => closedFeature());

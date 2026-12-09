@@ -111,3 +111,10 @@ export function publicIpNotice(prev: string | undefined, next: string | undefine
   if (!prev || !next || prev === next) return undefined;
   return { level: "warning", title: "本机公网 IP 变了", message: prev + " → " + next + "。代理商用「白名单」验证的，要到代理商后台把新 IP 加进白名单，不然绑了代理的号会连不上。" };
 }
+
+export function ipSinceLastPublish(health: HealthSample[] | undefined, lastOkAt: string | undefined, currentIp: string | undefined): { from: string; to: string } | undefined {
+  if (!lastOkAt || !currentIp) return undefined;
+  const cut = Date.parse(lastOkAt);
+  const before = (health || []).filter((s) => s.ok && s.ip && Date.parse(s.at) <= cut).pop();
+  return before?.ip && before.ip !== currentIp ? { from: before.ip, to: currentIp } : undefined;
+}

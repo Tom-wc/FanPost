@@ -1,4 +1,5 @@
 import type { Platform, PublishTask } from "./types";
+import { isRetryable, RETRY_DELAY_MS } from "./failure.ts";
 
 export type TaskBucket = "ok" | "failed" | "confirming" | "needs_you" | "running" | "dismissed";
 
@@ -12,6 +13,9 @@ export function taskBucket(t: Pick<PublishTask, "status" | "message">): TaskBuck
   if (t.status === "manual_required") return CONFIRMING.test(t.message) ? "confirming" : "needs_you";
   return "running";
 }
+
+export const needsYou = (t: Pick<PublishTask, "status" | "message">) => taskBucket(t) === "needs_you";
+export const isConfirming = (t: Pick<PublishTask, "status" | "message">) => taskBucket(t) === "confirming";
 
 export function countBuckets(tasks: Pick<PublishTask, "status" | "message">[]) {
   const n: Record<TaskBucket, number> = { ok: 0, failed: 0, confirming: 0, needs_you: 0, running: 0, dismissed: 0 };
@@ -41,15 +45,17 @@ export function groupByReason(tasks: Pick<PublishTask, "platform" | "message">[]
   );
 }
 
-export function batchSummary(tasks: Pick<PublishTask, "status" | "message" | "platform">[], auto: boolean, name: (p: Platform) => string) {
+export function batchSummary(tasks: Pick<PublishTask, "status" | "message" | "platform" | "failure">[], auto: boolean, name: (p: Platform) => string) {
   const n = countBuckets(tasks);
+  const retrying = tasks.filter((t) => isRetryable(t)).length;
   const needs = groupByReason(tasks.filter((t) => taskBucket(t) === "needs_you"), name);
   const parts = [
     auto ? "已发布 " + n.ok : "",
     n.confirming ? "已点发布、等后台确认 " + n.confirming : "",
     n.needs_you ? (auto ? "需要你处理 " : "待你检查并点发布 ") + n.needs_you + (auto && needs.length ? "（" + needs.join("；") + "）" : "") : "",
-    n.failed ? "失败 " + n.failed : "",
+    n.failed ? "失败 " + n.failed + (retrying ? "（其中 " + retrying + " 个 " + Math.round(RETRY_DELAY_MS / 60000) + " 分钟后自动重试）" : "") : "",
+    n.running ? "还没跑完 " + n.running : "",
   ].filter(Boolean);
   const head = auto ? "已发布 " + n.ok + "/" + tasks.length : "填写完成 " + tasks.length;
-  return { head, message: "共 " + tasks.length + " 个账号：" + parts.join("，") + "。", needsYou: n.needs_you, failed: n.failed };
+  return { head, message: "共 " + tasks.length + " 个账号：" + parts.join("，") + "。", needsYou: n.needs_you, failed: n.failed, unfinished: n.running };
 }

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, shell } from "electron";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,7 @@ import { BrowserManager } from "./browser-manager";
 import { AccountEnvs } from "./account-envs";
 import { preflightEnv, registerEnvIpc } from "./env-ipc";
 import { reviewAlerts, scheduleEnvPatrol } from "./env-patrol";
+import { ipSinceLastPublish } from "../shared/env-health";
 import { canAutoSubmit } from "./submit-rules";
 import { attachWindowDiagnostics } from "./runtime-guard";
 import { platformMap } from "../shared/platforms";
@@ -19,9 +20,9 @@ import { expiredFor, planRemoval, removeFiles, sweepOrphanHotFiles } from "./his
 import { readBrowserLog, sealOldLog, writeBrowserLog } from "./log-bus";
 import { sealPlainFiles } from "./seal-files";
 import { PublishControl } from "./publish-control";
-import { runScheduled, type WaitReason } from "./publish-scheduler";
-import { SCHEDULE_CHECK_MS, isScheduled, missedSchedules, nextDueDraft, scheduledAtOf, upcomingSchedules } from "../shared/schedule";
-import { classifyFailure, isRetryable, RETRY_DELAY_MS } from "../shared/failure";
+import { runScheduled, takeSameType, type WaitReason } from "./publish-scheduler";
+import { SCHEDULE_CHECK_MS, dueDrafts, isScheduled, missedSchedules, scheduledAtOf, upcomingSchedules } from "../shared/schedule";
+import { canRetryNow, classifyFailure, failureMessage, isRetryable, RETRY_DELAY_MS } from "../shared/failure";
 import {
   LOGIN_PATROL_ACCOUNT_GAP_MS,
   LOGIN_PATROL_FIRST_DELAY_MS,
@@ -43,7 +44,7 @@ import { FEATURE_ERROR, FEATURE_HOT, FEATURE_LABELS, QUOTA_ERROR, TIER_LABELS, c
 import { RULES_MISSING, SAFETY_ERROR } from "../shared/safety-review";
 import { PACK_MISSING } from "../shared/platform-pack";
 import { currentPack } from "./platform-pack";
-import { effectiveGapMin, pruneLog } from "../shared/pacing";
+import { dropTaskLog, effectiveGapMin, pruneLog, repairTodayLog } from "../shared/pacing";
 import { parseSource } from "../shared/copy-check";
 import { registerGrabIpc } from "./grab/ipc";
 import { registerAi } from "./ai";
@@ -55,6 +56,7 @@ import { FP_SCHEME, pathFromSrc } from "../shared/mp-html";
 import { registerTutorial, tutorialPrivileges } from "./tutorial";
 import { MP_HEALTH_FIRST_DELAY_MS, MP_HEALTH_INTERVAL_MS, healthNotice, type MpHealthState, type MpHealthView } from "../shared/mp-health";
 const QUEUE_POLL_MS = 3000;
+const COPY_MAX_CHARS = 200000;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 import type {
   Account,
@@ -105,7 +107,8 @@ function assertSafety(draft: Omit<PublishDraft, "id" | "createdAt">) {
 async function logFill(task: PublishTask) {
   const now = Date.now();
   await store.update((d) => {
-    d.publishLog = [...pruneLog(d.publishLog, now), { accountId: task.accountId, platform: task.platform, at: new Date(now).toISOString() }];
+    if (d.publishLog.some((e) => e.taskId === task.id)) return;
+    d.publishLog = [...pruneLog(d.publishLog, now), { accountId: task.accountId, platform: task.platform, at: new Date(now).toISOString(), taskId: task.id }];
   });
 }
 let quittingAfterSessionFlush = false;
@@ -130,7 +133,7 @@ let patrolTimer: ReturnType<typeof setTimeout> | undefined;
 let patrolRunning = false;
 let publishRunning = false;
 let scheduleTickImpl: (() => Promise<unknown>) | undefined;
-let runningDraftId: string | undefined;
+let runningDraftIds = new Set<string>();
 let queueRunning = false;
 let queueDraining = false;
 const publishControl = new PublishControl((state) => win?.webContents.send("publish:state", state));
@@ -150,7 +153,7 @@ async function dropDrafts(draftIds: string[]) {
   return draftIds.length;
 }
 const pruneHistory = async () => {
-  const n = await dropDrafts(expiredFor(store.get(), Date.now(), runningDraftId ? [runningDraftId] : []));
+  const n = await dropDrafts(expiredFor(store.get(), Date.now(), [...runningDraftIds]));
   await sweepOrphanHotFiles(store.get()).catch(() => 0);
   return n;
 };
@@ -279,11 +282,23 @@ function sanitizeOverrides(value: unknown): ContentOverrides | undefined {
     if (Array.isArray(src.topics))
       content.topics = src.topics.filter((t): t is string => typeof t === "string").slice(0, 50);
     if (typeof src.coverPath === "string") content.coverPath = src.coverPath;
+    if (typeof src.mediaPath === "string" && path.isAbsolute(src.mediaPath)) content.mediaPath = src.mediaPath;
     if (typeof src.question === "string" && src.question.trim()) content.question = src.question.trim().slice(0, 300);
     if (typeof src.zone === "string" && src.zone.trim()) content.zone = src.zone.trim().slice(0, 20);
     if (Object.keys(content).length) result[platform as Platform] = content;
   }
   return Object.keys(result).length ? result : undefined;
+}
+async function withVideoCovers(overrides: ContentOverrides | undefined): Promise<ContentOverrides | undefined> {
+  if (!overrides) return overrides;
+  const entries = await Promise.all(
+    Object.entries(overrides).map(async ([platform, own]) => {
+      if (!own?.mediaPath || own.coverPath) return [platform, own] as const;
+      const cover = await extractVideoCover(own.mediaPath).then((r) => r.path).catch(() => undefined);
+      return [platform, cover ? { ...own, coverPath: cover } : own] as const;
+    }),
+  );
+  return Object.fromEntries(entries) as ContentOverrides;
 }
 async function notifyTask(taskId: string) {
   const data = store.get();
@@ -299,7 +314,7 @@ async function notifyTask(taskId: string) {
   );
   if (input) await notifier.notify({ ...input, accountId: account.id, taskId: task.id });
 }
-const AUTO_VERIFY_DELAYS_MS = [20_000, 120_000, 600_000];
+const AUTO_VERIFY_DELAYS_MS = [20_000, 120_000, 300_000, 600_000, 1_200_000, 1_800_000];
 const AUTO_SUBMIT_VERIFY_DELAY_MS = 8000;
 const NAV_CONFIRMS_PUBLISH: Platform[] = ["qqmedia"];
 const VIDEO_TASK_LIMIT_MS = 12 * 60000;
@@ -580,6 +595,11 @@ function ipc() {
     await license.unbind();
     return licenseChanged();
   });
+  ipcMain.handle("app:copy-text", (_e, raw: unknown) => {
+    if (typeof raw !== "string" || !raw || raw.length > COPY_MAX_CHARS) throw new Error("没有可复制的内容");
+    clipboard.writeText(raw);
+    return true;
+  });
   ipcMain.handle("app:info", async (_e, force: unknown) => appInfoView(app.getVersion(), await license.appInfo(force === true)));
   ipcMain.handle("app:open-link", async (_e, key: unknown) => {
     if (!APP_LINK_KEYS.includes(key as AppLinkKey)) throw new Error("未知链接");
@@ -601,12 +621,12 @@ function ipc() {
   });
   ipcMain.handle("history:clear", async () => {
     const data = store.get();
-    const removed = await dropDrafts(data.drafts.filter((d) => d.id !== runningDraftId).map((d) => d.id));
+    const removed = await dropDrafts(data.drafts.filter((d) => !runningDraftIds.has(d.id)).map((d) => d.id));
     return { removed, data: store.get() };
   });
   ipcMain.handle("history:remove", async (_e, ids: unknown) => {
     const wanted = new Set(Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string") : []);
-    const draftIds = store.get().drafts.filter((d) => wanted.has(d.id) && d.id !== runningDraftId).map((d) => d.id);
+    const draftIds = store.get().drafts.filter((d) => wanted.has(d.id) && !runningDraftIds.has(d.id)).map((d) => d.id);
     const removed = await dropDrafts(draftIds);
     return { removed, data: store.get() };
   });
@@ -626,7 +646,7 @@ function ipc() {
         );
       }
     });
-    const empty = store.get().drafts.filter((x) => x.id !== runningDraftId && !store.get().tasks.some((t) => t.draftId === x.id)).map((x) => x.id);
+    const empty = store.get().drafts.filter((x) => !runningDraftIds.has(x.id) && !store.get().tasks.some((t) => t.draftId === x.id)).map((x) => x.id);
     await dropDrafts(empty);
     return store.get();
   });
@@ -704,6 +724,19 @@ function ipc() {
     void sweepOrphanHotFiles(data).catch(() => 0);
     return data;
   });
+  ipcMain.handle("draft:remove-many", async (_e, raw: unknown) => {
+    const ids = new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : []);
+    if (!ids.size) throw new Error("没有选中草稿");
+    let removed = 0;
+    const data = await store.update((d) => {
+      const before = d.savedDrafts.length;
+      d.savedDrafts = d.savedDrafts.filter((x) => !ids.has(x.id));
+      removed = before - d.savedDrafts.length;
+    });
+    win?.webContents.send("data:changed");
+    void sweepOrphanHotFiles(data).catch(() => 0);
+    return { removed, data };
+  });
   const createPublish = async (draft: Omit<PublishDraft, "id" | "createdAt">) => {
       assertQuota();
       const source = parseSource(draft.source);
@@ -716,6 +749,7 @@ function ipc() {
           draft.coverPath = undefined;
         }
       }
+      if (draft.type === "video") draft = { ...draft, overrides: await withVideoCovers(draft.overrides) };
       const now = new Date().toISOString(),
         created = {
           ...draft,
@@ -745,35 +779,37 @@ function ipc() {
       });
   };
   ipcMain.handle("publish:create", (_e, draft: Omit<PublishDraft, "id" | "createdAt">) => createPublish(draft));
-  const startPublish = async (draftId: string) => {
-    const draft = store.get().drafts.find((x) => x.id === draftId);
-    if (!draft) throw new Error("发布内容不存在");
+  const startPublish = (draftId: string) => startPublishMany([draftId]);
+  const startPublishMany = async (draftIds: string[]) => {
+    const drafts = draftIds.map((id) => store.get().drafts.find((x) => x.id === id)).filter((d): d is PublishDraft => !!d);
+    if (!drafts.length) throw new Error("发布内容不存在");
     assertQuota();
     if (!license.safetyRules()) throw new Error(SAFETY_ERROR + RULES_MISSING);
     if (!currentPack()) throw new Error(SAFETY_ERROR + PACK_MISSING);
     if (publishRunning) {
-      if (draft.scheduledAt) return undefined;
+      if (drafts.every((d) => d.scheduledAt)) return undefined;
       throw new Error("已有一批发布任务在进行中，请等这一批填写完成后再开始下一批（视频和图文分批进行）。");
     }
+    const ids = new Set(drafts.map((d) => d.id));
     publishRunning = true;
-    runningDraftId = draft.id;
+    runningDraftIds = ids;
     if (!queueRunning) publishControl.start();
     try {
-      await runPublishBatch(draft);
+      await runPublishBatch(drafts);
     } finally {
       publishRunning = false;
-      runningDraftId = undefined;
+      runningDraftIds = new Set();
       if (!queueRunning) publishControl.finish();
-      if (store.get().tasks.some((t) => t.draftId === draft.id && t.status === "pending")) {
+      if (store.get().tasks.some((t) => ids.has(t.draftId) && t.status === "pending")) {
         await store.update((d) => {
           for (const t of d.tasks)
-            if (t.draftId === draft.id && t.status === "pending")
+            if (ids.has(t.draftId) && t.status === "pending")
               Object.assign(t, { status: "failed", message: "这一批已结束，这一条没开始填写。需要时可重新发布。", updatedAt: new Date().toISOString() });
         });
         win?.webContents.send("data:changed");
       }
     }
-    startRetryTimer(draft.id);
+    for (const d of drafts) startRetryTimer(d.id);
     await pruneHistory();
     return store.get();
   };
@@ -794,14 +830,18 @@ function ipc() {
     publishControl.start();
     const ran: PublishDraft[] = [];
     try {
-      for (let id = publishQueue.shift(); id; id = publishQueue.shift()) {
+      while (publishQueue.length) {
         if (publishControl.stopped) {
-          await failQueued([id, ...publishQueue.splice(0)]);
+          await failQueued(publishQueue.splice(0));
           break;
         }
-        await startPublish(id).catch((e) => writeBrowserLog("queue-error draft=" + id + " " + String(e).slice(0, 160)));
-        const d = store.get().drafts.find((x) => x.id === id);
-        if (d) ran.push(d);
+        const { group: ids, rest } = takeSameType(publishQueue, (id) => store.get().drafts.find((x) => x.id === id)?.type);
+        publishQueue.splice(0, publishQueue.length, ...rest);
+        await startPublishMany(ids).catch((e) => writeBrowserLog("queue-error drafts=" + ids.length + " " + String(e).slice(0, 160)));
+        for (const id of ids) {
+          const d = store.get().drafts.find((x) => x.id === id);
+          if (d) ran.push(d);
+        }
         win?.webContents.send("data:changed");
       }
     } finally {
@@ -809,6 +849,13 @@ function ipc() {
       publishControl.finish();
     }
     await notifyQueueDone(ran);
+  };
+  const launchRetry = async (draftId: string, manual: boolean) => {
+    const n = await retryFailedTasks(draftId, manual);
+    if (!n) return 0;
+    if (!publishQueue.includes(draftId)) publishQueue.push(draftId);
+    void drainQueue();
+    return n;
   };
   const failQueued = async (ids: string[]) => {
     const set = new Set(ids);
@@ -825,9 +872,9 @@ function ipc() {
     const done = store.get().tasks.filter((t) => ids.has(t.draftId));
     const summary = batchSummary(done, true, (p) => platformMap[p].name);
     await notifier.notify({
-      level: summary.failed || summary.needsYou ? "warning" : "info",
+      level: summary.failed || summary.needsYou || summary.unfinished ? "warning" : "info",
       kind: "batch_done",
-      title: "一键发布结束（" + summary.head + "）：共 " + ran.length + " 篇",
+      title: "一键发布结束（" + summary.head + "）：共 " + ids.size + " 篇",
       message: summary.message + (summary.needsYou ? "到通知中心「待你点发布」逐个处理。" : ""),
       taskId: ran[0].id,
     });
@@ -853,6 +900,32 @@ function ipc() {
     void drainQueue();
     return { queued: ordered.length - failed.length, skipped: wanted.length - saved.length, failed, data: store.get() };
   });
+  ipcMain.handle("publish:saved-at", async (_e, raw: unknown) => {
+    const items = Array.isArray(raw) ? raw : [];
+    const plan = items
+      .map((x) => ({ id: typeof x?.id === "string" ? x.id : "", at: scheduledAtOf(x?.at) }))
+      .filter((x): x is { id: string; at: string } => !!x.id && !!x.at && Date.parse(x.at) > Date.now());
+    const failed: string[] = [];
+    let queued = 0;
+    for (const p of plan) {
+      const d = store.get().savedDrafts.find((x) => x.id === p.id);
+      if (!d || !d.mediaPaths.length || !d.accountIds.length || !d.title.trim()) continue;
+      try {
+        const data = await createPublish(publishInputFromSaved(d));
+        const pid = data.drafts[0].id;
+        await store.update((x) => {
+          x.savedDrafts = x.savedDrafts.filter((y) => y.id !== d.id);
+          const nd = x.drafts.find((y) => y.id === pid);
+          if (nd) nd.scheduledAt = p.at;
+        });
+        queued += 1;
+      } catch (e) {
+        failed.push(d.title.slice(0, 20) + "：" + String(e instanceof Error ? e.message : e).slice(0, 80));
+      }
+    }
+    win?.webContents.send("data:changed");
+    return { queued, skipped: items.length - queued - failed.length, failed, data: store.get() };
+  });
   const scheduleTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const startRetryTimer = (draftId: string) => {
@@ -863,10 +936,11 @@ function ipc() {
       draftId,
       setTimeout(async () => {
         retryTimers.delete(draftId);
-        const n = await retryFailedTasks(draftId);
-        if (!n) return;
-        await writeBrowserLog("retry-start draft=" + draftId + " tasks=" + n);
-        await startPublish(draftId).catch((e) => writeBrowserLog("retry-error " + String(e).slice(0, 160)));
+        const n = await launchRetry(draftId, false).catch((e) => {
+          void writeBrowserLog("retry-error " + String(e).slice(0, 160));
+          return 0;
+        });
+        if (n) await writeBrowserLog("retry-start draft=" + draftId + " tasks=" + n);
       }, RETRY_DELAY_MS),
     );
   };
@@ -877,18 +951,19 @@ function ipc() {
     scheduleScanBusy = true;
     try {
       const data = store.get();
-      const due = nextDueDraft(data.drafts, data.tasks, Date.now());
+      const batch = dueDrafts(data.drafts, data.tasks, Date.now());
+      const due = batch[0];
       if (!due) return;
-      const started = Date.now();
+      const started = new Date().toISOString();
+      const ids = new Set(batch.map((x) => x.id));
       await store.update((d) => {
-        const x = d.drafts.find((y) => y.id === due.id);
-        if (x) x.scheduleQueuedAt = new Date(started).toISOString();
+        for (const x of d.drafts) if (ids.has(x.id)) x.scheduleQueuedAt = started;
       });
-      await writeBrowserLog("schedule-fire draft=" + due.id + " at=" + due.scheduledAt);
+      await writeBrowserLog("schedule-fire drafts=" + batch.length + " at=" + due.scheduledAt);
       win?.webContents.send("data:changed");
-      const r = await startPublish(due.id).catch(async (e) => {
+      const r = await startPublishMany([...ids]).catch(async (e) => {
         await writeBrowserLog("schedule-error " + String(e).slice(0, 160));
-        await notifier.notify({ level: "error", kind: "publish_failed", title: "定时发布没能开始：" + due.title, message: String(e instanceof Error ? e.message : e).slice(0, 200) });
+        await notifier.notify({ level: "error", kind: "publish_failed", title: "定时发布没能开始：" + due.title + (batch.length > 1 ? " 等 " + batch.length + " 条" : ""), message: String(e instanceof Error ? e.message : e).slice(0, 200) });
         return undefined;
       });
       win?.webContents.send("data:changed");
@@ -930,9 +1005,9 @@ function ipc() {
   });
   ipcMain.handle("publish:retry-failed", async (_e, draftId: unknown) => {
     const id = String(draftId || "");
-    const n = await retryFailedTasks(id);
-    if (n) startPublish(id).catch((e) => writeBrowserLog("retry-manual-error " + String(e).slice(0, 160)));
-    return { retried: n };
+    clearTimeout(retryTimers.get(id));
+    retryTimers.delete(id);
+    return { retried: await launchRetry(id, true) };
   });
   ipcMain.handle("publish:state", () => publishControl.current);
   ipcMain.handle("publish:pause", () => publishControl.pause());
@@ -997,10 +1072,20 @@ function ipc() {
     });
   }
 
+  function ipMovedNote(accountId: string, taskId: string) {
+    const env = envs.envOf(accountId);
+    if (!env.proxy) return undefined;
+    const lastOk = store
+      .get()
+      .tasks.filter((t) => t.accountId === accountId && t.id !== taskId && t.status === "success")
+      .reduce<string | undefined>((m, t) => (!m || t.updatedAt > m ? t.updatedAt : m), undefined);
+    const moved = ipSinceLastPublish(env.health, lastOk, env.exit?.ip);
+    return moved ? "这个号的出口 IP 跟上次发布时不一样（" + moved.from + " → " + moved.to + "），平台可能把它当成异地登录，要求短信或安全验证。代理尽量用固定 IP 的，家宽拨号换 IP 后先在发布页手动验证一次" : undefined;
+  }
+
   async function runPublishTask(task: PublishTask, draft: PublishDraft) {
     const account = store.get().accounts.find((x) => x.id === task.accountId);
     if (!account || !browsers) return;
-    await logFill(task);
     await setWaiting(task.id, "正在开始填写");
     const progress = async (status: TaskStatus, message: string) => {
       if (overdueTasks.has(task.id)) return;
@@ -1011,21 +1096,25 @@ function ipc() {
       win?.webContents.send("data:changed");
     };
     let filled = false;
-    const envNotes = (await preflightEnv(envs, account, store.get().accounts).catch((e) => [{ level: "warn" as const, text: "检查账号环境出错：" + String(e) }])).map((i) => i.text);
+    const checked = (await preflightEnv(envs, account, store.get().accounts).catch((e) => [{ level: "warn" as const, text: "检查账号环境出错：" + String(e) }])).map((i) => i.text);
+    void reviewAlerts(envDeps).catch((e) => writeBrowserLog("env-alert-error " + String(e)));
+    const moved = ipMovedNote(account.id, task.id);
+    const envNotes = moved ? [...checked, moved] : checked;
     const envTail = envNotes.length ? "（账号环境提醒：" + envNotes.join("；") + "）" : "";
+    const proxyDown = envNotes.some((x) => x.includes("代理连不上"));
     try {
       const result = await browsers.autoPublish(account, draft, progress, task.id);
-      await progress(result.status, result.message + (result.status === "failed" ? envTail : ""));
+      await progress(result.status, result.status === "failed" ? failureMessage(result.message, proxyDown) + envTail : result.message);
       filled = result.status === "manual_required" && !/登录已失效|未就绪|未定位|出错|未生效|有误|未找到/.test(result.message);
     } catch (error) {
-      await progress("failed", "自动发布任务异常：" + (error instanceof Error ? error.message : String(error)));
+      await progress("failed", failureMessage("自动发布任务异常：" + (error instanceof Error ? error.message : String(error))));
     }
     await saveTaskSnapshot(task.id, account.id);
     if (filled && draft.autoSubmit && canAutoSubmit(account.platform, draft.type) && !overdueTasks.has(task.id)) {
       await progress("publishing", "已填好，正在自动点击发布");
       const submitted = await browsers.submit(account, draft.type).catch((e) => ({ ok: false, reason: String(e) }));
       if (!submitted.ok && "captcha" in submitted && submitted.captcha) {
-        await progress("manual_required", "自动发布未完成：" + submitted.reason + "。请点「打开发布页」完成验证，验证通过后如果页面没自动发出，再点一次「发布」；发出后会自动确认。");
+        await progress("manual_required", "自动发布未完成：" + submitted.reason + "。请点「打开发布页」完成验证，验证通过后如果页面没自动发出，再点一次「发布」；发出后会自动确认。" + (moved ? "（可能原因：" + moved + "）" : ""));
         scheduleAutoVerify(task.id);
       } else if (!submitted.ok) await progress("manual_required", "自动发布未完成：" + submitted.reason + "。内容已填好，请检查后手动点发布。");
       else if ("settled" in submitted && submitted.settled === false && NAV_CONFIRMS_PUBLISH.includes(account.platform)) {
@@ -1040,25 +1129,29 @@ function ipc() {
         }
       }
     }
+    const final = store.get().tasks.find((x) => x.id === task.id);
+    if (final && final.status !== "failed") await logFill(task);
     if (!overdueTasks.has(task.id)) {
       await recordFailure(task.id);
       await notifyTask(task.id);
     }
   }
 
-  async function retryFailedTasks(draftId: string) {
+  async function retryFailedTasks(draftId: string, manual: boolean) {
     const current = store.get().drafts.find((x) => x.id === draftId);
     if (!current) return 0;
     const retryable = store
       .get()
-      .tasks.filter((t) => t.draftId === draftId && isRetryable(t))
+      .tasks.filter((t) => t.draftId === draftId && (manual ? canRetryNow(t) : isRetryable(t)))
       .map((t) => t.id);
     if (!retryable.length) return 0;
+    const waiting = queueRunning || publishRunning ? "，排在当前这批后面" : "";
     await store.update((d) => {
       for (const t of d.tasks)
         if (retryable.includes(t.id)) {
-          Object.assign(t, { status: "pending", message: "第一次没成功（" + (t.failure?.reason || "失败") + "），" + Math.round(RETRY_DELAY_MS / 60000) + " 分钟后自动重试一次", updatedAt: new Date().toISOString() });
-          if (t.failure) t.failure = { ...t.failure, retried: t.failure.retried + 1 };
+          const message = manual ? "重新发布：等待开始填写" + waiting : "第一次没成功（" + (t.failure?.reason || "失败") + "），自动重试一次" + waiting;
+          Object.assign(t, { status: "pending", message, updatedAt: new Date().toISOString() });
+          if (t.failure && !manual) t.failure = { ...t.failure, retried: t.failure.retried + 1 };
         }
     });
     win?.webContents.send("data:changed");
@@ -1093,17 +1186,20 @@ function ipc() {
     if (go && wasPaused) await setWaiting(task.id, "已继续，等待开始填写");
     return go;
   }
-  async function runPublishBatch(draft: PublishDraft) {
+  async function runPublishBatch(drafts: PublishDraft[]) {
+    const draft = drafts[0];
     const draftId = draft.id;
-    const tasks = interleaveByPlatform(store.get().tasks.filter((x) => x.draftId === draftId && x.status !== "success").reverse());
+    const byId = new Map(drafts.map((d) => [d.id, d]));
+    const tasks = interleaveByPlatform(drafts.flatMap((d) => store.get().tasks.filter((x) => x.draftId === d.id && x.status !== "success").reverse()));
     const settings = () => store.get().settings;
     const shown = new Set<string>();
+    const isVideo = drafts.some((d) => d.type === "video");
     const queue = await runScheduled(tasks, {
-      limit: () => (draft.type === "video" ? settings().videoConcurrency : settings().imageConcurrency),
+      limit: () => (isVideo ? settings().videoConcurrency : settings().imageConcurrency),
       samePlatformGapMs: () => effectiveGapMin(license.safetyRules()?.pacing, settings().samePlatformGapMin) * 60000,
       now: Date.now,
       wait: (task, ms, reason) => waitForTurn(task, ms, reason, shown),
-      run: (task) => runWithDeadline(task, draft),
+      run: (task) => runWithDeadline(task, byId.get(task.draftId) ?? draft),
     });
     if (queue.length) {
       const stoppedIds = new Set(queue.map((t) => t.id));
@@ -1217,12 +1313,14 @@ function ipc() {
   ipcMain.handle("task:fail", async (_e, id: string, reason: string) => {
     await store.update((d) => {
       const t = d.tasks.find((x) => x.id === id);
-      if (t)
+      if (t) {
         Object.assign(t, {
           status: "failed",
           message: reason || "发布失败，未填写原因",
           updatedAt: new Date().toISOString(),
         });
+        d.publishLog = dropTaskLog(d.publishLog, id);
+      }
     });
     await pruneHistory();
     return store.get();
@@ -1245,14 +1343,19 @@ app.whenReady().then(async () => {
   const recovery = await store.load();
   await sealPlainFiles().catch((e) => writeBrowserLog("seal-files-failed " + String(e)));
   if (recovery.warning) console.warn(recovery.warning);
+  const OPEN_STATES = ["pending", "opening", "uploading", "publishing"];
+  const waitingSchedule = new Set(store.get().drafts.filter((d) => isScheduled(d) && !d.scheduleQueuedAt).map((d) => d.id));
+  const isInterrupted = (t: PublishTask) => OPEN_STATES.includes(t.status) && !(t.status === "pending" && waitingSchedule.has(t.draftId));
+  const interrupted = store.get().tasks.filter(isInterrupted).length;
   await store.update((d) => {
     for (const t of d.tasks)
-      if (["pending", "opening", "uploading", "publishing"].includes(t.status))
+      if (isInterrupted(t))
         Object.assign(t, {
           status: "failed",
           message: t.status === "pending" ? "上次运行被中断（应用已关闭），这一条还没开始填写。需要时可重新发布。" : "上次运行被中断（应用已关闭），未完成填写。可重新发布，或打开发布页手动处理。",
           updatedAt: new Date().toISOString(),
         });
+    d.publishLog = repairTodayLog(d.publishLog, d.tasks, Date.now());
   });
   await pruneHistory();
   await envs.load();
@@ -1261,6 +1364,7 @@ app.whenReady().then(async () => {
   registerTutorial();
   ipc();
   await createWindow();
+  if (interrupted) await notifier.notify({ level: "warning", kind: "publish_failed", title: "上次关闭时还有 " + interrupted + " 条没发完", message: "应用关闭打断了发布，这些已标为失败、不会自动再发。到「发布记录」里点「重新发布」即可。" });
   const refreshAll = async () => {
     const before = JSON.stringify(license.current().features);
     await license.refresh();

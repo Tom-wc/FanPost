@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { Platform } from "../shared/types";
-import { runScheduled, START_STAGGER_MS, type SchedulerHooks } from "./publish-scheduler.ts";
+import { runScheduled, START_STAGGER_MS, takeSameType, type SchedulerHooks } from "./publish-scheduler.ts";
 
 type Task = { id: string; platform: Platform };
 const t = (id: string, platform: Platform): Task => ({ id, platform });
@@ -101,4 +101,13 @@ test("停止后返回没开始的任务", async () => {
   const p = runScheduled([t("x1", "xiaohongshu"), t("x2", "xiaohongshu"), t("d", "douyin")], h.hooks);
   await h.drive(p);
   assert.deepEqual((await p).map((x) => x.id), ["x2"]);
+});
+
+test("一键发布多篇时同类型合成一批一起排，不同类型分批", () => {
+  const types: Record<string, string> = { a: "image_text", b: "video", c: "image_text", d: "video" };
+  const first = takeSameType(["a", "b", "c", "d"], (id) => types[id]);
+  assert.deepEqual(first, { group: ["a", "c"], rest: ["b", "d"] });
+  assert.deepEqual(takeSameType(first.rest, (id) => types[id]), { group: ["b", "d"], rest: [] });
+  assert.deepEqual(takeSameType(["x", "a"], (id) => types[id]), { group: ["x"], rest: ["a"] });
+  assert.deepEqual(takeSameType([], (id) => types[id]), { group: [], rest: [] });
 });

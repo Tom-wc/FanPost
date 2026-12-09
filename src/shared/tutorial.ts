@@ -1,6 +1,6 @@
 export type TutorialTopic =
   | "start" | "accounts" | "compose" | "pick" | "launch" | "schedule" | "records" | "drafts" | "notify" | "settings" | "ai" | "env" | "mp"
-  | "growth" | "leads" | "hot" | "addons" | "license" | "safety" | "lookup" | "verify" | "faq" | "disclaimer";
+  | "growth" | "leads" | "hot" | "pack" | "addons" | "license" | "safety" | "lookup" | "verify" | "faq" | "disclaimer";
 
 export const TUTORIAL_SECTIONS: Record<TutorialTopic, string> = {
   start: "5 分钟上手：发一篇图文到 4 个平台",
@@ -19,6 +19,7 @@ export const TUTORIAL_SECTIONS: Record<TutorialTopic, string> = {
   growth: "操作 10：增长工具",
   leads: "操作 10a：评论 · 私信工作台",
   hot: "操作 10b：热点创作（插件）",
+  pack: "操作 10c：内容包导入（插件）",
   addons: "扩展插件：激活与说明",
   license: "会员到期与授权提醒",
   safety: "安全检查：敏感词、每日次数、照搬比例",

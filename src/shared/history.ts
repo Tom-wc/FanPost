@@ -52,11 +52,18 @@ export function referencedFiles(data: Pick<AppData, "drafts" | "tasks"> & Partia
   for (const d of data.savedDrafts || []) {
     if (d.coverPath) files.add(d.coverPath);
     for (const m of d.mediaPaths || []) files.add(m);
+    for (const o of Object.values(d.overrides || {})) {
+      if (o?.coverPath) files.add(o.coverPath);
+      if (o?.mediaPath) files.add(o.mediaPath);
+    }
   }
   for (const d of data.drafts) {
     if (d.coverPath) files.add(d.coverPath);
     for (const m of d.mediaPaths || []) files.add(m);
-    for (const o of Object.values(d.overrides || {})) if (o?.coverPath) files.add(o.coverPath);
+    for (const o of Object.values(d.overrides || {})) {
+      if (o?.coverPath) files.add(o.coverPath);
+      if (o?.mediaPath) files.add(o.mediaPath);
+    }
   }
   for (const t of data.tasks) {
     for (const m of t.message.matchAll(EVIDENCE)) files.add(m[1]);

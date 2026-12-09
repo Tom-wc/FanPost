@@ -57,3 +57,10 @@ export async function runScheduled<T extends { platform: Platform }>(tasks: T[],
   const left = await Promise.all(groupByPlatform(tasks).map(runLane));
   return left.flat();
 }
+
+export function takeSameType<T>(queue: string[], typeOf: (id: string) => T | undefined): { group: string[]; rest: string[] } {
+  if (!queue.length) return { group: [], rest: [] };
+  const type = typeOf(queue[0]);
+  const group = queue.filter((id, i) => i === 0 || (type !== undefined && typeOf(id) === type));
+  return { group, rest: queue.filter((id) => !group.includes(id)) };
+}

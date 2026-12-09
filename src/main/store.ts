@@ -220,6 +220,7 @@ function parseOverrides(value: unknown): ContentOverrides | undefined {
     if (Array.isArray(raw.topics) && raw.topics.every(isString))
       content.topics = raw.topics as string[];
     if (isString(raw.coverPath)) content.coverPath = raw.coverPath;
+    if (isString(raw.mediaPath) && raw.mediaPath) content.mediaPath = raw.mediaPath;
     if (isString(raw.question) && raw.question.trim()) content.question = raw.question;
     if (isString(raw.zone) && raw.zone.trim()) content.zone = raw.zone;
     if (Object.keys(content).length)

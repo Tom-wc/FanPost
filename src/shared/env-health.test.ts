@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { HEALTH_KEEP, alertChange, alertNotice, currentAlert, healthStats, normalizeAlert, normalizeSamples, publicIpNotice, pushSample } from "./env-health.ts";
+import { HEALTH_KEEP, alertChange, alertNotice, currentAlert, healthStats, ipSinceLastPublish, normalizeAlert, normalizeSamples, publicIpNotice, pushSample } from "./env-health.ts";
 
 const at = (i: number) => "2026-12-03T00:" + String(i).padStart(2, "0") + ":00Z";
 
@@ -72,4 +72,16 @@ test("publicIpNotice fires only when a known local ip changes", () => {
   assert.equal(publicIpNotice(undefined, "1.1.1.1"), undefined);
   assert.equal(publicIpNotice("1.1.1.1", "1.1.1.1"), undefined);
   assert.match(publicIpNotice("1.1.1.1", "2.2.2.2")?.message || "", /白名单/);
+});
+
+test("上次发布成功后出口 IP 变了才提醒，没变或没记录不提醒", () => {
+  const health = [
+    { at: "2026-12-08T10:00:00Z", ok: true, ip: "203.0.113.5" },
+    { at: "2026-12-08T12:00:00Z", ok: false },
+    { at: "2026-12-09T06:00:00Z", ok: true, ip: "203.0.113.9" },
+  ];
+  assert.deepEqual(ipSinceLastPublish(health, "2026-12-08T11:00:00Z", "203.0.113.9"), { from: "203.0.113.5", to: "203.0.113.9" });
+  assert.equal(ipSinceLastPublish(health, "2026-12-09T07:00:00Z", "203.0.113.9"), undefined);
+  assert.equal(ipSinceLastPublish(health, undefined, "203.0.113.9"), undefined);
+  assert.equal(ipSinceLastPublish([], "2026-12-08T11:00:00Z", "203.0.113.9"), undefined);
 });

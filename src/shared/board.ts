@@ -2,6 +2,7 @@ import type { Account, AppData, Platform, PublishTask } from "./types.ts";
 import type { CommentItem } from "./leads.ts";
 import type { PacingRules } from "./safety.ts";
 import { dailyLimit, usedToday } from "./pacing.ts";
+import { isConfirming, needsYou } from "./task-outcome.ts";
 
 export interface AccountCard {
   account: Account;
@@ -24,8 +25,8 @@ export function accountCards(data: Pick<AppData, "accounts" | "tasks" | "publish
         account,
         used: usedToday(data.publishLog, account.id, now),
         limit: dailyLimit(rules, account, now),
-        waiting: mine.filter((t) => t.status === "manual_required").length,
-        running: mine.filter((t) => RUNNING.includes(t.status)).length,
+        waiting: mine.filter(needsYou).length,
+        running: mine.filter((t) => RUNNING.includes(t.status) || isConfirming(t)).length,
         last,
       };
     })
@@ -66,8 +67,8 @@ const hhmm = (ms: number) => {
 
 function stateOf(tasks: PublishTask[], scheduledAt: string | undefined, now: number): CalendarState {
   if (scheduledAt && Date.parse(scheduledAt) > now && tasks.every((t) => t.status === "pending")) return "scheduled";
-  if (tasks.some((t) => t.status === "manual_required")) return "waiting";
-  if (tasks.some((t) => RUNNING.includes(t.status))) return "running";
+  if (tasks.some(needsYou)) return "waiting";
+  if (tasks.some((t) => RUNNING.includes(t.status) || isConfirming(t))) return "running";
   if (tasks.length && tasks.every((t) => t.status === "success" || t.status === "dismissed")) return "published";
   if (tasks.some((t) => t.status === "failed")) return "failed";
   return "published";

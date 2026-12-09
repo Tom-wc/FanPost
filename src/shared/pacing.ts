@@ -1,10 +1,11 @@
-import type { Account, Platform } from "./types.ts";
+import type { Account, Platform, PublishTask } from "./types.ts";
 import type { PacingRules } from "./safety.ts";
 
 export interface PublishLogEntry {
   accountId: string;
   platform: Platform;
   at: string;
+  taskId?: string;
 }
 
 const DAY_MS = 86_400_000;
@@ -55,11 +56,23 @@ export function parsePublishLog(value: unknown): PublishLogEntry[] {
   return value.filter(
     (e): e is PublishLogEntry =>
       Boolean(e) && typeof e.accountId === "string" && typeof e.platform === "string" && typeof e.at === "string" && Number.isFinite(Date.parse(e.at)),
-  ).map((e) => ({ accountId: e.accountId, platform: e.platform, at: e.at }));
+  ).map((e) => ({ accountId: e.accountId, platform: e.platform, at: e.at, ...(typeof e.taskId === "string" && e.taskId ? { taskId: e.taskId } : {}) }));
 }
 
 export const effectiveGapMin = (rules: PacingRules | undefined, settingMin: number) => Math.max(settingMin, rules?.minGapMin ?? 0);
 
 export function pacingText(b: PacingBlock, who: string) {
   return who + " 今天已填写 " + b.used + " 次，" + (b.isNew ? "新账号" : "") + "每天最多 " + b.limit + " 次，明天再发";
+}
+
+export const dropTaskLog = (log: PublishLogEntry[], taskId: string): PublishLogEntry[] => log.filter((e) => e.taskId !== taskId);
+
+const FILLED: PublishTask["status"][] = ["success", "manual_required", "dismissed"];
+
+export function repairTodayLog(log: PublishLogEntry[], tasks: Pick<PublishTask, "id" | "accountId" | "platform" | "status" | "createdAt">[], now: number): PublishLogEntry[] {
+  const from = startOfDay(now);
+  const isToday = (at: string) => Date.parse(at) >= from;
+  if (log.every((e) => !isToday(e.at) || e.taskId)) return log;
+  const rebuilt = tasks.filter((t) => isToday(t.createdAt) && FILLED.includes(t.status)).map((t) => ({ accountId: t.accountId, platform: t.platform, at: t.createdAt, taskId: t.id }));
+  return [...log.filter((e) => !isToday(e.at)), ...rebuilt];
 }

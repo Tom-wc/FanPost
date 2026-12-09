@@ -8,7 +8,7 @@ import { TaskCard } from "./TaskPreview";
 import { accountWho } from "../../shared/accounts";
 import type { Platform } from "../../shared/types";
 import { countBuckets, groupByReason, taskBucket } from "../../shared/task-outcome";
-import { BUCKET_LABEL, RETRY_MAX, isRetryable } from "../../shared/failure";
+import { BUCKET_LABEL, RETRY_MAX, canRetryNow } from "../../shared/failure";
 
 const DONE = ["success", "failed", "dismissed"];
 const RECORDS_PAGE_SIZE = 8;
@@ -31,7 +31,8 @@ function groupTasks(ts: PublishTask[]) {
   return Array.from(map.entries());
 }
 
-function StatusTag({ status }: { status: PublishTask["status"] }) {
+function StatusTag({ status, confirming }: { status: PublishTask["status"]; confirming?: boolean }) {
+  if (confirming) return <Tag className="st st-run">已发出·确认中</Tag>;
   if (status === "success") return <Tag className="st st-ok">发布成功</Tag>;
   if (status === "failed") return <Tag className="st st-bad">失败</Tag>;
   if (status === "uploading") return <Tag className="st st-run">上传中</Tag>;
@@ -226,12 +227,12 @@ export function PublishRecords({
       </div>
     ) : null;
   const failedHere = detail ? tasksFor(detail.id).filter((t) => t.status === "failed") : [];
-  const retryableHere = failedHere.filter((t) => isRetryable(t)).length;
+  const retryableHere = failedHere.filter((t) => canRetryNow(t)).length;
   const retryAll = async () => {
     if (!detail) return;
     try {
       const r = await window.fanpost.retryFailedTasks(detail.id);
-      message.success(r.retried ? "已重新排队 " + r.retried + " 条，马上开始" : "没有还能再试的（已经重试过一次或需要你处理）");
+      message.success(r.retried ? "已重新排队 " + r.retried + " 条，进度见顶栏" : "没有能重新发布的（内容不完整的要先补齐）");
     } catch (error) {
       message.error("重试失败：" + (error instanceof Error ? error.message : String(error)));
     }
@@ -270,9 +271,9 @@ export function PublishRecords({
           手动标为失败
         </Button></Tooltip>
       )}
-      {t.status === "failed" && isRetryable(t) && (
+      {canRetryNow(t) && (
         <Button size="small" onClick={() => void retryAll()}>
-          再试一次
+          重新发布
         </Button>
       )}
       </Space>
@@ -332,9 +333,9 @@ export function PublishRecords({
               </div>
             </span>
             <Button type="primary" size="small" disabled={!retryableHere} onClick={() => void retryAll()}>
-              重试失败的（{retryableHere}）
+              重新发布失败的（{retryableHere}）
             </Button>
-            <span className="muted">每条最多自动重试 {RETRY_MAX} 次</span>
+            <span className="muted">失败后自动重试 {RETRY_MAX} 次，之后可手动重新发布</span>
           </div>
         )}
         {detail && (
@@ -357,7 +358,7 @@ export function PublishRecords({
         {detail && (
           <div className="task-grid">
             {tasksFor(detail.id).map((t) => (
-              <TaskCard key={t.id} task={t} draft={detail} who={whoOf(t)} status={<StatusTag status={t.status} />} actions={taskActions(t)} />
+              <TaskCard key={t.id} task={t} draft={detail} who={whoOf(t)} status={<StatusTag status={t.status} confirming={taskBucket(t) === "confirming"} />} actions={taskActions(t)} />
             ))}
           </div>
         )}

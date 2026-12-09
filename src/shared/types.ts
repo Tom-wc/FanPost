@@ -59,6 +59,7 @@ export interface PlatformContent {
   description?: string;
   topics?: string[];
   coverPath?: string;
+  mediaPath?: string;
   question?: string;
   zone?: string;
 }

@@ -37,6 +37,26 @@ export function nextDueDraft<T extends Pick<PublishDraft, "id" | "title" | "sche
     .sort((a, b) => Date.parse(a.scheduledAt!) - Date.parse(b.scheduledAt!))[0];
 }
 
+export function dueDrafts<T extends Pick<PublishDraft, "id" | "title" | "scheduledAt" | "type">>(
+  drafts: T[],
+  tasks: Pick<PublishTask, "draftId" | "status">[],
+  now: number,
+): T[] {
+  const first = nextDueDraft(drafts, tasks, now);
+  if (!first) return [];
+  const open = new Set(tasks.filter((t) => OPEN.includes(t.status)).map((t) => t.draftId));
+  return drafts
+    .filter((d) => d.type === first.type && isScheduled(d) && open.has(d.id) && Date.parse(d.scheduledAt!) <= now)
+    .sort((a, b) => Date.parse(a.scheduledAt!) - Date.parse(b.scheduledAt!));
+}
+
+const MINUTE_MS = 60000;
+
+export function packScheduleTimes(topics: string[], start: number, gapMin: number): string[] {
+  const order = [...new Set(topics)];
+  return topics.map((t) => new Date(start + order.indexOf(t) * Math.max(0, gapMin) * MINUTE_MS).toISOString());
+}
+
 export interface MissedSchedule {
   id: string;
   title: string;

@@ -21,6 +21,8 @@ export interface OverrideState extends PlatformContent {
   enabled: boolean;
 }
 
+const baseName = (p: string) => p.split(/[\\/]/).pop() || p;
+
 export function effective(common: CommonContent, own?: OverrideState) {
   return own?.enabled
     ? {
@@ -282,6 +284,31 @@ export function PlatformTab({
         topicOptions={topicOptions}
         onChange={(next) => onChange({ ...(own || { enabled: true }), enabled: true, ...next })}
       />
+      {type === "video" && (
+        <div className="field" role="group" aria-label="本平台视频">
+          <span>本平台视频</span>
+          <div className="platform-media">
+            <Tag bordered={false} color={own?.mediaPath ? "processing" : undefined}>
+              {own?.mediaPath ? baseName(own.mediaPath) : "跟随通用视频"}
+            </Tag>
+            <Button
+              size="small"
+              onClick={async () => {
+                const [picked] = await window.fanpost.pickFiles("video");
+                if (picked) onChange({ ...(own || { enabled: false }), mediaPath: picked, coverPath: undefined });
+              }}
+            >
+              {own?.mediaPath ? "换一个" : "单独选视频"}
+            </Button>
+            {own?.mediaPath && (
+              <Button size="small" type="link" onClick={() => onChange({ ...(own || { enabled: false }), mediaPath: undefined, coverPath: undefined })}>
+                改回通用
+              </Button>
+            )}
+          </div>
+          <small className="muted">剪成不同版本时，每个平台发自己的那条；封面自动取这条视频的首帧</small>
+        </div>
+      )}
       {platform === "zhihu" && type === "image_text" && (
         <label className="field">
           <span>投稿至问题</span>

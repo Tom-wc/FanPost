@@ -5,32 +5,41 @@ import type { AppData } from "../../shared/types";
 import { FEATURE_HOT } from "../../shared/license";
 import { LeadsPage } from "./LeadsPage";
 import { HotPage } from "./HotPage";
+import { ContentPackPanel } from "./ContentPackPanel";
 import { useFeature } from "./AddonPanel";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { HelpLink } from "./Tutorial";
 
-export type GrowthTab = "hot" | "leads";
+export type GrowthTab = "hot" | "pack" | "leads";
+
+const TABS: GrowthTab[] = ["hot", "pack", "leads"];
 
 const TAB_KEY = "fanpost.growthTab";
 
 function readTab(): GrowthTab {
   try {
-    return localStorage.getItem(TAB_KEY) === "leads" ? "leads" : "hot";
+    const saved = localStorage.getItem(TAB_KEY);
+    return TABS.find((t) => t === saved) ?? "hot";
   } catch {
     return "hot";
   }
 }
 
-function HotLocked({ onActivate }: { onActivate: () => void }) {
+const LOCKED = {
+  hot: { title: "热点创作是扩展插件", text: "每天抓 6 个平台热榜，按账号赛道让 AI 挑出能切入的选题，按每个账号的画像分别写图文，进待审箱确认后存草稿。插件还附带内容包导入：一个文件夹放好各平台的视频图文，一次导入、一键发到多个平台多个号。需要单独的插件卡密。" },
+  pack: { title: "内容包导入是热点创作插件的功能", text: "一个选题一个文件夹，按平台命名放好视频、图片和文案，一次导入后逐条预览，存草稿或一键发到多个平台多个号。激活热点创作插件后可用。" },
+};
+
+function HotLocked({ kind, onActivate }: { kind: keyof typeof LOCKED; onActivate: () => void }) {
   return (
     <section className="panel growth-locked">
       <Result
         icon={<LockOutlined />}
-        title="热点创作是扩展插件"
-        subTitle="每天抓 6 个平台热榜，按账号赛道让 AI 挑出能切入的选题，按每个账号的画像分别写图文，进待审箱确认后存草稿。需要单独的插件卡密。"
+        title={LOCKED[kind].title}
+        subTitle={LOCKED[kind].text}
         extra={[
           <Button type="primary" key="go" onClick={onActivate}>去激活插件</Button>,
-          <HelpLink key="help" topic="hot" label="先看使用说明" />,
+          <HelpLink key="help" topic={kind === "pack" ? "pack" : "hot"} label="先看使用说明" />,
         ]}
       />
     </section>
@@ -55,6 +64,10 @@ export function GrowthPage({ data, setData, onGoAccounts, onGoDrafts, onGoSettin
           <b>热点创作 {!hotOn && <LockOutlined className="growth-lock" />}</b>
           <small>按账号赛道选热点，AI 分账号写稿</small>
         </button>
+        <button type="button" role="tab" aria-selected={tab === "pack"} className={tab === "pack" ? "active" : ""} onClick={() => setTab("pack")}>
+          <b>内容包导入 {!hotOn && <LockOutlined className="growth-lock" />}</b>
+          <small>按平台放好素材，一次导入多平台视频图文</small>
+        </button>
         <button type="button" role="tab" aria-selected={tab === "leads"} className={tab === "leads" ? "active" : ""} onClick={() => setTab("leads")}>
           <b>评论 · 私信</b>
           <small>扫描各平台评论，按意向自动或批量回复</small>
@@ -66,7 +79,13 @@ export function GrowthPage({ data, setData, onGoAccounts, onGoDrafts, onGoSettin
             hotOn ? (
               <HotPage data={data} setData={setData} onGoDrafts={onGoDrafts} />
             ) : (
-              <HotLocked onActivate={onGoSettings} />
+              <HotLocked kind="hot" onActivate={onGoSettings} />
+            )
+          ) : tab === "pack" ? (
+            hotOn ? (
+              <ContentPackPanel accounts={data.accounts} setData={setData} onDrafts={onGoDrafts} />
+            ) : (
+              <HotLocked kind="pack" onActivate={onGoSettings} />
             )
           ) : (
             <LeadsPage accounts={data.accounts} onGoAccounts={onGoAccounts} />

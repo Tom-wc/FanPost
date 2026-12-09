@@ -39,6 +39,7 @@ const OPTIONS: Record<ContentType, Partial<Record<Platform, OptionMap>>> = { vid
 
 const VARIANT_OPTIONS: Record<string, OptionMap> = {
   weiboCompact: { none: "无", ai: "内容由AI生成", fiction: "内容为虚构演绎", repost: "内容为转载" },
+  qqmediaInline: { none: "无需标注", ai: "含AI生成内容", fiction: "虚构演绎，仅供娱乐", opinion: "个人观点，仅供参考", repost: "内容为转载", promo: "内容包含营销广告信息" },
 };
 
 export function variantOption(variant: string, declaration: Declaration) {

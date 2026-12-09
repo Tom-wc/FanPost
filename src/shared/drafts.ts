@@ -31,6 +31,7 @@ function parseOverrides(value: unknown): Partial<Record<Platform, DraftOverride>
       ...(isString(raw.description) ? { description: raw.description } : {}),
       ...(Array.isArray(raw.topics) ? { topics: strings(raw.topics) } : {}),
       ...(isString(raw.coverPath) && raw.coverPath ? { coverPath: raw.coverPath } : {}),
+      ...(isString(raw.mediaPath) && raw.mediaPath ? { mediaPath: raw.mediaPath } : {}),
       ...(isString(raw.question) && raw.question.trim() ? { question: raw.question } : {}),
       ...(isString(raw.zone) && raw.zone.trim() ? { zone: raw.zone } : {}),
     };
@@ -91,7 +92,11 @@ export type PublishInput = Omit<PublishDraft, "id" | "createdAt">;
 export function publishInputFromSaved(saved: SavedDraft): PublishInput {
   const overrides: ContentOverrides = {};
   for (const [platform, own] of Object.entries(saved.overrides) as [Platform, DraftOverride][]) {
-    const extra = { ...(own.question?.trim() ? { question: own.question.trim() } : {}), ...(own.zone ? { zone: own.zone } : {}) };
+    const extra = {
+      ...(own.question?.trim() ? { question: own.question.trim() } : {}),
+      ...(own.zone ? { zone: own.zone } : {}),
+      ...(saved.type === "video" && own.mediaPath ? { mediaPath: own.mediaPath, ...(own.coverPath ? { coverPath: own.coverPath } : {}) } : {}),
+    };
     if (own.enabled) overrides[platform] = { title: own.title, description: own.description, topics: own.topics, ...extra };
     else if (Object.keys(extra).length) overrides[platform] = extra;
   }

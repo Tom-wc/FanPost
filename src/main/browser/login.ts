@@ -20,6 +20,16 @@ const LOGIN_SIGNALS =
 const KUAISHOU_NAME =
   "(()=>{const visible=e=>!!e&&e.offsetParent!==null;const invalid=/^(首页|内容管理|互动管理|数据中心|发布作品|创作服务|其他服务|快手|登录|注册|设置|消息|数据|作品|管理)$/;const selectors=['header [class*=name]','header [class*=nickname]','header [class*=user]','aside [class*=name]','[class*=user-info] [class*=name]','[class*=userInfo] [class*=name]','[data-testid*=user]','[data-testid*=nickname]'];for(const selector of selectors){for(const node of document.querySelectorAll(selector)){if(!visible(node))continue;const value=(node.textContent||'').trim().replace(/\\s+/g,' ');if(value.length>1&&value.length<30&&!invalid.test(value)&&!/[|｜]/.test(value)&&!/(发布|内容|数据|作品|管理|设置|登录|平台)/.test(value))return value}}return ''})()";
 
+const NAME_SCRIPTS: Partial<Record<Platform, string>> = {
+  kuaishou: KUAISHOU_NAME,
+  toutiao:
+    "(()=>{const n=[...document.querySelectorAll('.auth-avator-name,[class*=auth-avator-name]')].find(e=>e.offsetParent!==null);const v=(n?.textContent||'').trim();return v.length>0&&v.length<40?v:''})()",
+  bilibili:
+    "fetch('https://api.bilibili.com/x/web-interface/nav',{credentials:'include'}).then(r=>r.json()).then(j=>j&&j.code===0&&j.data&&typeof j.data.uname==='string'?j.data.uname.trim():'').catch(()=>'')",
+  weibo:
+    "(()=>{const v=window.$CONFIG&&window.$CONFIG.user&&window.$CONFIG.user.screen_name;return typeof v==='string'?v.trim():''})()",
+};
+
 type PageState = { verdict: PageVerdict; name: string };
 export type LoginResult = { loggedIn: boolean; name: string; reason: string };
 
@@ -39,8 +49,8 @@ async function readPage(account: Account, wc: WebContents): Promise<PageState> {
   try {
     const signals = (await wc.executeJavaScript(LOGIN_SIGNALS)) as Signals;
     const verdict = pageVerdict(account.platform, signals, url);
-    const name =
-      account.platform === "kuaishou" ? await wc.executeJavaScript(KUAISHOU_NAME).catch(() => "") : signals.name;
+    const script = NAME_SCRIPTS[account.platform];
+    const name = script ? String((await wc.executeJavaScript(script).catch(() => "")) || "") : signals.name;
     void writeBrowserLog(
       "login-signal platform=" + account.platform + " url=" + url + " page=" + (verdict || "-") + " visibleLogin=" + signals.visibleLogin +
         ' name="' + (name || "") + '" textHead="' + (signals.text || "").slice(0, 120).replace(/\s+/g, " ") + '"',

@@ -27,6 +27,9 @@ contextBridge.exposeInMainWorld("fanpost", {
   grabBatch: (list: unknown[]) => ipcRenderer.invoke("grab:batch", list),
   importDoc: () => ipcRenderer.invoke("grab:doc"),
   importNotes: (kind: "sheet" | "folder") => ipcRenderer.invoke("note:import", kind),
+  scanPack: () => ipcRenderer.invoke("pack:scan"),
+  openPackMedia: (file: string) => ipcRenderer.invoke("pack:open-media", file),
+  commitPack: (picks: Array<{ id: string; accountIds: string[] }>) => ipcRenderer.invoke("pack:commit", picks),
   saveNoteTemplate: () => ipcRenderer.invoke("note:template"),
   onGrabProgress: (callback: (p: { done: number; total: number; title?: string }) => void) => {
     const listener = (_e: unknown, p: { done: number; total: number; title?: string }) => callback(p);
@@ -87,6 +90,7 @@ contextBridge.exposeInMainWorld("fanpost", {
   getTutorial: () => ipcRenderer.invoke("tutorial:get"),
   openAppLink: (key: string) => ipcRenderer.invoke("app:open-link", key),
   openUrl: (url: string) => ipcRenderer.invoke("app:open-url", url),
+  copyText: (text: string) => ipcRenderer.invoke("app:copy-text", text),
   removeHistory: (draftIds: string[]) => ipcRenderer.invoke("history:remove", draftIds),
   setAccountSelection: (type: ContentType, accountIds: string[]) =>
     ipcRenderer.invoke("account:selection", type, accountIds),
@@ -114,7 +118,9 @@ contextBridge.exposeInMainWorld("fanpost", {
     return () => ipcRenderer.removeListener("app:close-request", listener);
   },
   removeDraft: (id: string) => ipcRenderer.invoke("draft:remove", id),
+  removeDrafts: (ids: string[]) => ipcRenderer.invoke("draft:remove-many", ids),
   publishSaved: (ids: string[]) => ipcRenderer.invoke("publish:saved", ids),
+  scheduleSaved: (plan: { id: string; at: string }[]) => ipcRenderer.invoke("publish:saved-at", plan),
   createPublish: (d: Omit<PublishDraft, "id" | "createdAt">) =>
     ipcRenderer.invoke("publish:create", d),
   autoPublish: (draftId: string) => ipcRenderer.invoke("publish:auto", draftId),

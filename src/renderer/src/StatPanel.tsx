@@ -180,7 +180,7 @@ export function StatPanel({
   };
   const accounts = data.accounts.filter((a) => a.loginStatus === (kind === "online" ? "logged_in" : "logged_out"));
   const latestFirst = (a: PublishTask, b: PublishTask) => b.updatedAt.localeCompare(a.updatedAt);
-  const waiting = data.tasks.filter((t) => t.status === "manual_required").sort((a, b) => Number(!!a.openedAt) - Number(!!b.openedAt) || latestFirst(a, b));
+  const waiting = data.tasks.filter((t) => taskBucket(t) === "needs_you").sort((a, b) => Number(!!a.openedAt) - Number(!!b.openedAt) || latestFirst(a, b));
   const done = data.tasks.filter((t) => t.status === "success").sort(latestFirst);
   const summary = () => {
     if (kind === "online" || kind === "offline") return accounts.length ? accounts.length + " 个 · " + new Set(accounts.map((a) => a.platform)).size + " 个平台" : "";

@@ -5,7 +5,7 @@ export type LicenseTier = "none" | "basic" | "studio";
 export const TIER_LIMITS: Record<LicenseTier, number> = { none: 0, basic: 1, studio: 10 };
 export const TIER_LABELS: Record<LicenseTier, string> = { none: "未激活", basic: "基础版", studio: "工作室版" };
 export const TIER_PRICES: Record<Exclude<LicenseTier, "none">, number> = { basic: 298, studio: 2888 };
-export const YEAR_PRICES: Record<Exclude<LicenseTier, "none">, number> = { basic: 58, studio: 498 };
+export const YEAR_PRICES: Record<Exclude<LicenseTier, "none">, number> = { basic: 88, studio: 798 };
 
 export type LicenseTerm = "forever" | "year" | "trial";
 export const PERMANENT_YEAR = 9999;

@@ -111,7 +111,7 @@ export function checkContent(
   return issues;
 }
 
-export function contentFor(draft: PublishDraft, platform: Platform): Required<Omit<PlatformContent, "coverPath" | "question" | "zone">> & { coverPath?: string; question?: string; zone?: string } {
+export function contentFor(draft: PublishDraft, platform: Platform): Required<Omit<PlatformContent, "coverPath" | "mediaPath" | "question" | "zone">> & { coverPath?: string; question?: string; zone?: string } {
   const own = draft.overrides?.[platform];
   return {
     title: own?.title ?? draft.title,
@@ -124,7 +124,8 @@ export function contentFor(draft: PublishDraft, platform: Platform): Required<Om
 }
 
 export function resolveDraft(draft: PublishDraft, platform: Platform): PublishDraft {
-  return { ...draft, ...contentFor(draft, platform) };
+  const own = draft.overrides?.[platform]?.mediaPath;
+  return { ...draft, ...contentFor(draft, platform), ...(draft.type === "video" && own ? { mediaPaths: [own] } : {}) };
 }
 
 export function isAssisted(platform: Platform, _type: ContentType) {

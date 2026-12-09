@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { missedSchedules, nextDueDraft, scheduledAtOf, upcomingSchedules } from "./schedule.ts";
+import { dueDrafts, missedSchedules, nextDueDraft, packScheduleTimes, scheduledAtOf, upcomingSchedules } from "./schedule.ts";
 
 const NOW = Date.parse("2026-11-13T12:00:00Z");
 const draft = (id: string, at?: string) => ({ id, title: id, type: "image_text" as const, description: "", topics: [], mediaPaths: [], accountIds: [], createdAt: "", ...(at ? { scheduledAt: at } : {}) });
@@ -33,4 +33,20 @@ test("定时时间只接受合理范围，坏了不存", () => {
   const ok = new Date(Date.now() + 3600000).toISOString();
   assert.equal(scheduledAtOf(ok), ok);
   assert.equal(scheduledAtOf(new Date(Date.now() + 40 * 86400000).toISOString()), undefined);
+});
+
+test("同一时间到点的同类型定时合成一批一起跑，类型不同的留到下一批", () => {
+  const v = { ...draft("v", "2026-11-13T11:00:00Z"), type: "video" as const };
+  const drafts = [draft("a", "2026-11-13T11:00:00Z"), v, draft("b", "2026-11-13T11:30:00Z"), draft("c", "2026-11-13T13:00:00Z")];
+  const tasks = [task("a"), task("v"), task("b"), task("c")];
+  assert.deepEqual(dueDrafts(drafts, tasks, NOW).map((d) => d.id), ["a", "b"]);
+  assert.deepEqual(dueDrafts(drafts, [task("v")], NOW).map((d) => d.id), ["v"]);
+  assert.deepEqual(dueDrafts(drafts, tasks, NOW - 2 * 3600000), []);
+});
+
+test("内容包定时：同一选题同一时间，不同选题按间隔往后排", () => {
+  const start = Date.parse("2026-11-13T12:00:00Z");
+  const got = packScheduleTimes(["甲", "甲", "乙", "丙", "乙"], start, 30);
+  assert.deepEqual(got, ["2026-11-13T12:00:00.000Z", "2026-11-13T12:00:00.000Z", "2026-11-13T12:30:00.000Z", "2026-11-13T13:00:00.000Z", "2026-11-13T12:30:00.000Z"]);
+  assert.deepEqual(packScheduleTimes(["甲", "乙"], start, 0), ["2026-11-13T12:00:00.000Z", "2026-11-13T12:00:00.000Z"]);
 });

@@ -14,7 +14,7 @@ import { PlatformLogo } from "./PlatformLogo";
 import { accountWho } from "../../shared/accounts";
 import { splitCheck } from "../../shared/content-check";
 import { CheckBadge } from "./TaskMessage";
-import { taskBucket } from "../../shared/task-outcome";
+import { isConfirming, needsYou } from "../../shared/task-outcome";
 
 type Filter = "todo" | "all" | "unread";
 const ENV_ALERT_LABELS: Record<AlertKind, string> = { error: "代理连不上", shared: "同平台同 IP", moved: "IP 变了" };
@@ -45,7 +45,7 @@ export function NotificationBell({ data, onOpen }: { data: AppData; onOpen: () =
   const unread = data.notifications.filter((n) => !n.read).length;
   const todo =
     data.accounts.filter((a) => a.loginStatus === "logged_out").length +
-    data.tasks.filter((t) => t.status === "manual_required").length +
+    data.tasks.filter(needsYou).length +
     envTodo;
   return (
     <button className={"rail-item bell" + (todo ? " has-todo" : "")} onClick={onOpen} aria-label={"通知中心，未读 " + unread + "，待办 " + todo}>
@@ -81,7 +81,8 @@ export function NotificationCenter({
     [patrolling, setPatrolling] = useState(false),
     [checking, setChecking] = useState<string>();
   const offline = data.accounts.filter((a) => a.loginStatus === "logged_out");
-  const manual = data.tasks.filter((t) => t.status === "manual_required").sort((a, b) => Number(!!a.openedAt) - Number(!!b.openedAt));
+  const manual = data.tasks.filter(needsYou).sort((a, b) => Number(!!a.openedAt) - Number(!!b.openedAt));
+  const confirming = data.tasks.filter(isConfirming);
   const running = data.tasks.filter((t) => ["pending", "opening", "uploading", "publishing"].includes(t.status));
   const list = useMemo(
     () => (filter === "unread" ? data.notifications.filter((n) => !n.read) : data.notifications),
@@ -160,7 +161,7 @@ export function NotificationCenter({
                 </Button>
               </div>
               <Typography.Text type="secondary" className="todo-note">
-                每 30 分钟自动测一遍绑了代理的号，问题解决后这里会自动消失。
+                每 30 分钟自动测一遍绑了代理的号；有号连不上时每 2 分钟复查一次，恢复后这里自动消失。
               </Typography.Text>
               {envAlerts.map(({ account, alert }) => (
                 <div className="todo-item" key={account.id}>
@@ -229,7 +230,6 @@ export function NotificationCenter({
                   <div className="todo-item">
                     <PlatformLogo platform={t.platform} />
                     <span title={t.title}>{accountLabel(t.accountId)} · {t.title}</span>
-                    {taskBucket(t) === "confirming" && <span className="opened-tag">等后台确认</span>}
                     {/^自动发布未/.test(t.message) && <span className="opened-tag is-warn">自动发布没成功</span>}
                     {t.openedAt && <span className="opened-tag">已打开{new Date(t.openedAt).toLocaleTimeString("zh-CN", { hour12: false, hour: "2-digit", minute: "2-digit" })}</span>}
                   </div>
@@ -255,6 +255,32 @@ export function NotificationCenter({
               ))
             )}
           </div>
+          {confirming.length > 0 && (
+            <div className="todo-section">
+              <div className="todo-head">
+                <b>已发出 · 等后台确认 {confirming.length}</b>
+              </div>
+              <Typography.Text type="secondary" className="todo-note">
+                软件已经点了发布，正在到平台后台核对，查到会自动变成「发布成功」，不用你操作。平台审核慢时会多等一会儿。
+              </Typography.Text>
+              {confirming.map((t) => (
+                <div className="todo-task" key={t.id}>
+                  <div className="todo-item">
+                    <PlatformLogo platform={t.platform} />
+                    <span title={t.title}>{accountLabel(t.accountId)} · {t.title}</span>
+                  </div>
+                  <Space wrap>
+                    <Button size="small" loading={checking === t.id} onClick={() => void check(t)}>
+                      现在检查
+                    </Button>
+                    <Button size="small" onClick={async () => setData(await window.fanpost.completeTask(t.id))}>
+                      标记成功
+                    </Button>
+                  </Space>
+                </div>
+              ))}
+            </div>
+          )}
           {running.length > 0 && (
             <div className="todo-section">
               <div className="todo-head">

@@ -48,6 +48,9 @@ declare global {
       grabBatch(list: AlbumArticle[]): Promise<{ done: number; failed: Array<{ title: string; reason: string }>; data: AppData }>;
       importDoc(): Promise<{ id: string; data: AppData; note?: string; notes: string[]; imageCount: number } | undefined>;
       importNotes(kind: "sheet" | "folder"): Promise<{ data: AppData; count: number; problems: string[] } | undefined>;
+      scanPack(): Promise<{ folder: string; rows: import("../../shared/content-pack").PackRow[]; problems: string[] } | undefined>;
+      openPackMedia(file: string): Promise<void>;
+      commitPack(picks: Array<{ id: string; accountIds: string[] }>): Promise<{ data: AppData; ids: string[]; rowIds: string[] }>;
       saveNoteTemplate(): Promise<string | undefined>;
       onGrabProgress(callback: (p: { done: number; total: number; title?: string }) => void): () => void;
       getMp(): Promise<{ appId: string; health: import("../../shared/mp-health").MpHealthView | null }>;
@@ -84,6 +87,7 @@ declare global {
       getTutorial(): Promise<string>;
       openAppLink(key: AppLinkKey): Promise<void>;
       openUrl(url: string): Promise<void>;
+      copyText(text: string): Promise<boolean>;
       removeHistory(draftIds: string[]): Promise<{ removed: number; data: AppData }>;
       setAccountSelection(
         type: ContentType,
@@ -103,7 +107,9 @@ declare global {
       ): Promise<{ path: string; dataUrl: string } | undefined>;
       saveDraft(id: string | undefined, d: DraftInput): Promise<{ id: string; data: AppData }>;
       removeDraft(id: string): Promise<AppData>;
+      removeDrafts(ids: string[]): Promise<{ removed: number; data: AppData }>;
       publishSaved(ids: string[]): Promise<{ queued: number; skipped: number; failed: string[]; data: AppData }>;
+      scheduleSaved(plan: { id: string; at: string }[]): Promise<{ queued: number; skipped: number; failed: string[]; data: AppData }>;
       setDirty(dirty: boolean): Promise<void>;
       confirmClose(): Promise<void>;
       onCloseRequest(callback: () => void): () => void;

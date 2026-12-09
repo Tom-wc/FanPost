@@ -28,6 +28,7 @@ import { MissedSchedules } from "./MissedSchedules";
 import dayjs from "dayjs";
 import { AppstoreOutlined, ClockCircleOutlined } from "@ant-design/icons";
 import { draftLabel } from "../../shared/drafts";
+import { needsYou } from "../../shared/task-outcome";
 import { PublishRecords } from "./PublishRecords";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { AccountBoard } from "./AccountBoard";
@@ -266,7 +267,7 @@ function Main({ themeId, setThemeId }: { themeId: ThemeId; setThemeId: (id: Them
   };
   const online = data.accounts.filter((a) => a.loginStatus === "logged_in").length;
   const offline = data.accounts.filter((a) => a.loginStatus === "logged_out").length;
-  const waiting = data.tasks.filter((t) => t.status === "manual_required").length;
+  const waiting = data.tasks.filter(needsYou).length;
   const done = data.tasks.filter((t) => t.status === "success").length;
   const head = PAGE_TITLE[page];
   const statValue: Record<StatKind, number> = { online, offline, waiting, done };
@@ -470,7 +471,7 @@ function Publish({
     [importOpen, setImportOpen] = useState(false),
     [scheduledAt, setScheduledAt] = useState<string | undefined>(undefined);
   const scheduleApi = useRef<{ open: () => void; cancel: () => void } | undefined>(undefined);
-  const pending = data.tasks.filter((t) => t.status === "manual_required" && data.drafts.find((d) => d.id === t.draftId)?.type === type).length;
+  const pending = data.tasks.filter((t) => needsYou(t) && data.drafts.find((d) => d.id === t.draftId)?.type === type).length;
   const draftCount = data.savedDrafts.filter((d) => d.type === type).length;
   const kind = type === "video" ? "视频" : "图文";
   const setSection = (next: Section) => {

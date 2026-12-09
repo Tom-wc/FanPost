@@ -259,7 +259,11 @@ export function PublishComposer({
     const result: ContentOverrides = {};
     for (const p of selectedPlatforms) {
       const own = overrides[p];
-      const extra = { ...(own?.question?.trim() ? { question: own.question.trim() } : {}), ...(own?.zone ? { zone: own.zone } : {}) };
+      const extra = {
+        ...(own?.question?.trim() ? { question: own.question.trim() } : {}),
+        ...(own?.zone ? { zone: own.zone } : {}),
+        ...(isVideo && own?.mediaPath ? { mediaPath: own.mediaPath, ...(own.coverPath ? { coverPath: own.coverPath } : {}) } : {}),
+      };
       if (!own?.enabled) {
         if (Object.keys(extra).length) result[p] = extra;
         continue;
@@ -458,7 +462,7 @@ export function PublishComposer({
           <span className="platform-tab-label">
             <PlatformLogo platform={p} />
             {platformMap[p].name}
-            {hasIssue ? <Badge status="error" /> : own?.enabled ? <Badge status="processing" /> : null}
+            {hasIssue ? <Badge status="error" /> : own?.enabled || (isVideo && own?.mediaPath) ? <Badge status="processing" /> : null}
           </span>
         ),
         children: (

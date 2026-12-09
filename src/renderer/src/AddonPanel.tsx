@@ -11,7 +11,7 @@ const HIDDEN_FEATURES: LicenseFeature[] = [FEATURE_MP_SITE];
 
 const FEATURE_DESC: Record<LicenseFeature, string> = {
   "mp-site": "作者内部使用的扩展，公开版不包含。",
-  "hot-create": "热点雷达按账号赛道推荐选题，AI 读取账号作品生成画像，按账号风格分别写图文，进待审箱确认后再发。",
+  "hot-create": "热点雷达按账号赛道推荐选题，AI 读取账号作品生成画像，按账号风格分别写图文，进待审箱确认后再发；附带内容包导入，一个文件夹的多平台视频图文一次导入、一键发布。",
 };
 
 export const MP_SITE_TERMS = [

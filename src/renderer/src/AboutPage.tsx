@@ -5,7 +5,7 @@ import { forceUpdatePrompt } from "./UpdatePrompt";
 import { openTutorial } from "./Tutorial";
 import { TUTORIAL_SECTIONS, type TutorialTopic } from "../../shared/tutorial";
 
-const GUIDE: TutorialTopic[] = ["start", "accounts", "compose", "launch", "schedule", "records", "mp", "growth", "hot", "ai", "settings", "env", "addons", "license", "safety", "verify", "lookup", "faq", "disclaimer"];
+const GUIDE: TutorialTopic[] = ["start", "accounts", "compose", "launch", "schedule", "records", "mp", "growth", "hot", "pack", "ai", "settings", "env", "addons", "license", "safety", "verify", "lookup", "faq", "disclaimer"];
 
 const supportQr = new URL("./assets/support-qr.png", import.meta.url).href;
 const brandUrl = new URL("./assets/brand.png", import.meta.url).href;
