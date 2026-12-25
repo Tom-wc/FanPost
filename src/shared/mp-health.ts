@@ -25,3 +25,20 @@ export function healthNotice(prev: MpHealthState | undefined, next: MpHealthView
 }
 
 export const HEALTH_LABEL: Record<MpHealthState, string> = { ok: "接口正常", unset: "未设置", failed: "接口不可用", offline: "网络不通，没测成" };
+
+export const MP_RECHECK_AFTER_MS = 30 * 60 * 1000;
+
+export interface MpStatus {
+  tone: "ok" | "warn" | "bad" | "none";
+  label: string;
+  stale: boolean;
+}
+
+export function mpStatus(appId: string, health: MpHealthView | null, now: number): MpStatus {
+  if (!appId) return { tone: "none", label: "还没填 AppID，只能复制", stale: false };
+  const checked = health && health.state !== "unset" && health.appId === appId ? health : null;
+  if (!checked) return { tone: "warn", label: "还没检测接口 " + appId, stale: true };
+  const stale = now - Date.parse(checked.checkedAt) > MP_RECHECK_AFTER_MS;
+  const tone = checked.state === "ok" ? "ok" : checked.state === "failed" ? "bad" : "warn";
+  return { tone, label: HEALTH_LABEL[checked.state] + " " + appId, stale };
+}

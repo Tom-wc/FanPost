@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Button, Checkbox, Empty, Input, Modal, Popconfirm, Popover, Progress, Select, Switch, Tag, Tooltip, message } from "antd";
 import { FilterOutlined, ReloadOutlined, SettingOutlined, ThunderboltOutlined, WarningFilled } from "@ant-design/icons";
-import type { CommentItem, LeadsAccountRef, LeadsSettings, LeadsView, ReplyRule, MatchMode } from "../../shared/leads";
+import type { CommentItem, LeadKind, LeadsAccountRef, LeadsSettings, LeadsView, ReplyRule, MatchMode } from "../../shared/leads";
 import {
   INTENT_LABEL,
+  LEAD_KIND_LABEL,
   DEFAULT_LEADS_SETTINGS,
   SCAN_WINDOW_LABEL,
   SCAN_WINDOW_OPTIONS,
   firstRuleFor,
   isStale,
+  itemKind,
   renderReply,
   pickReply,
   replyGapSec,
@@ -16,6 +18,7 @@ import {
 import type { Platform } from "../../shared/types";
 import { platformMap } from "../../shared/platforms";
 import { PlatformLogo } from "./PlatformLogo";
+import { HelpLink } from "./Tutorial";
 
 const errText = (e: unknown) => String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
@@ -50,10 +53,11 @@ const MODES: Array<{ value: MatchMode; label: string }> = [
   { value: "always", label: "每条都回" },
 ];
 
-const blankRule = (): ReplyRule => ({
+const blankRule = (kind: LeadKind = "comment"): ReplyRule => ({
   id: "r" + Date.now().toString(36),
   name: "",
   enabled: true,
+  kind,
   platforms: [],
   accounts: [],
   mode: "any",
@@ -65,9 +69,10 @@ const blankRule = (): ReplyRule => ({
 });
 
 const PRESETS: ReplyRule[] = [
-  { id: "preset-price", name: "问价格 / 要链接", enabled: true, platforms: [], accounts: [], mode: "any", keywords: ["多少钱", "价格", "怎么买", "链接", "哪里买"], replies: ["{{author}}，看主页简介，或者私信我发你~"], delaySec: 0, dailyCap: 50, skipNegative: true },
-  { id: "preset-how", name: "问怎么用", enabled: true, platforms: [], accounts: [], mode: "any", keywords: ["怎么用", "怎么弄", "教程", "下载"], replies: ["{{author}}，主页有安装包和教程，看不懂的地方可以再问我"], delaySec: 0, dailyCap: 50, skipNegative: true },
-  { id: "preset-thanks", name: "通用致谢", enabled: false, platforms: [], accounts: [], mode: "always", keywords: [], replies: ["谢谢支持～", "感谢，后面还有更多内容", "有用就好，有问题随时问"], delaySec: 0, dailyCap: 30, skipNegative: true },
+  { id: "preset-price", name: "问价格 / 要链接", enabled: true, kind: "comment", platforms: [], accounts: [], mode: "any", keywords: ["多少钱", "价格", "怎么买", "链接", "哪里买"], replies: ["{{author}}，看主页简介，或者私信我发你~"], delaySec: 0, dailyCap: 50, skipNegative: true },
+  { id: "preset-how", name: "问怎么用", enabled: true, kind: "comment", platforms: [], accounts: [], mode: "any", keywords: ["怎么用", "怎么弄", "教程", "下载"], replies: ["{{author}}，主页有安装包和教程，看不懂的地方可以再问我"], delaySec: 0, dailyCap: 50, skipNegative: true },
+  { id: "preset-thanks", name: "通用致谢", enabled: false, kind: "comment", platforms: [], accounts: [], mode: "always", keywords: [], replies: ["谢谢支持～", "感谢，后面还有更多内容", "有用就好，有问题随时问"], delaySec: 0, dailyCap: 30, skipNegative: true },
+  { id: "preset-dm-ask", name: "私信咨询", enabled: true, kind: "dm", platforms: [], accounts: [], mode: "any", keywords: ["多少钱", "价格", "怎么买", "链接", "哪里买", "怎么用", "在吗"], replies: ["{{author}}，在的，稍后详细回复你~", "收到，我整理一下发你"], delaySec: 0, dailyCap: 50, skipNegative: true },
 ];
 
 /**
@@ -102,8 +107,9 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkPick, setBulkPick] = useState<string[]>([]);
   const [filter, setFilter] = useState<"pending" | "replied">("pending");
+  const [kind, setKind] = useState<LeadKind>("comment");
   const [showStale, setShowStale] = useState(false);
-  const [progress, setProgress] = useState<{ done: number; total: number; author?: string }>();
+  const [progress, setProgress] = useState<{ done: number; total: number; phase?: "scan" | "reply"; author?: string }>();
 
   const refresh = async () => {
     try {
@@ -121,7 +127,7 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
     void refresh();
     const offChanged = window.fanpost.onLeadsChanged(() => void refresh());
     const offProgress = window.fanpost.onLeadsProgress((p) => {
-      setProgress(p.finished ? undefined : { done: p.done, total: p.total, author: p.author });
+      setProgress(p.finished ? undefined : { done: p.done, total: p.total, phase: p.phase, author: p.author });
     });
     return () => {
       offChanged();
@@ -141,11 +147,13 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
 
   const scan = async () => {
     setScanning(true);
+    const isDm = kind === "dm";
     try {
       const r = await window.fanpost.scanLeads({
         platforms: picked.length ? picked : undefined,
         // 账号筛选用着的时候只抓这几个号，别把别的号也翻一遍
         accountIds: accountFilter.length ? accountFilter : undefined,
+        kind,
       });
       if (!r.ok) {
         message.warning(r.error || "抓取失败");
@@ -153,15 +161,17 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
       }
       const s = r.summary!;
       const failed = s.platforms.filter((p) => !p.ok);
-      const head = "扫了 " + s.accounts + " 个账号，抓到 " + s.scanned + " 条，新增 " + s.added + " 条";
+      const head = isDm
+        ? "扫了 " + s.accounts + " 个账号，抓到 " + s.scanned + " 个私信会话，新增 " + s.added + " 条"
+        : "扫了 " + s.accounts + " 个账号，抓到 " + s.scanned + " 条，新增 " + s.added + " 条";
       const tails: string[] = [];
       if (s.skipped) tails.push("超期跳过 " + s.skipped + " 条（" + SCAN_WINDOW_LABEL[s.window ?? settings.scanWindow] + "）");
       if (s.unknownTime) tails.push(s.unknownTime + " 条页面没给时间，已照收");
       if (s.unfiltered?.length) tails.push(s.unfiltered.join("、") + " 没识别到时间，这次没按时间过滤");
       const tail = tails.length ? "；" + tails.join("；") : "";
       if (failed.length) message.warning(head + tail + "；" + failed.map((f) => platformMap[f.platform].name + "：" + (f.error || "没抓到")).join("；"), 8);
-      else if (!s.scanned) message.info(head + "。页面都打开了，这些账号现在没有评论可回", 6);
-      else if (s.skipped && !s.added) message.info(head + tail + "。没有新的可回复评论", 8);
+      else if (!s.scanned) message.info(head + "。" + (isDm ? "这些账号现在没有私信会话" : "页面都打开了，这些账号现在没有评论可回"), 6);
+      else if (s.skipped && !s.added) message.info(head + tail + "。没有新的可回复" + (isDm ? "私信" : "评论"), 8);
       else message.success(head + tail, 8);
       await refresh();
     } catch (e) {
@@ -191,7 +201,12 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
         message.error(r.error || "发送失败");
         return;
       }
-      message.success(r.hint || "已处理");
+      const shouldSend = reply.send && settings.autoSend;
+      if (shouldSend && r.sent === false) {
+        message.warning(r.hint || "已填好但没发出去");
+      } else {
+        message.success(r.hint || "已处理");
+      }
       setReply(undefined);
       await refresh();
     } catch (e) {
@@ -201,10 +216,10 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
     }
   };
 
+  const kindItems = useMemo(() => (view?.comments || []).filter((c) => itemKind(c) === kind), [view, kind]);
   const accountFiltered = useMemo(() => {
-    const all = view?.comments || [];
-    return accountFilter.length ? all.filter((c) => accountFilter.includes(c.accountId)) : all;
-  }, [view, accountFilter]);
+    return accountFilter.length ? kindItems.filter((c) => accountFilter.includes(c.accountId)) : kindItems;
+  }, [kindItems, accountFilter]);
   const pendingAll = useMemo(() => accountFiltered.filter((c) => c.status === "pending"), [accountFiltered]);
   // 超出时间范围的旧评论默认收起来：留着能查，但不再混在今天要回的队列里
   const staleIds = useMemo(() => pendingAll.filter((c) => isStale(c, settings.scanWindow)).map((c) => c.id), [pendingAll, settings.scanWindow]);
@@ -257,9 +272,9 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
     if (!(await ensureAutoSend())) return;
     setBulk(true);
     try {
-      const r = await window.fanpost.replyAllLeads({ ids: bulkPick });
+      const r = await window.fanpost.replyAllLeads({ ids: bulkPick, kind });
       if (!r.ok) {
-        message.warning(r.error || "没有可回复的评论");
+        message.warning(r.error || (isDm ? "没有可回复的私信" : "没有可回复的评论"));
         return;
       }
       const failed = (r.results || []).filter((x) => !x.sent);
@@ -281,7 +296,7 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
     if (!staleIds.length) return;
     try {
       const r = await window.fanpost.ignoreLeads(staleIds);
-      message.success("已忽略 " + r.ignored + " 条超期评论");
+      message.success("已忽略 " + r.ignored + " 条超期" + (isDm ? "私信" : "评论"));
       await refresh();
     } catch (e) {
       message.error(errText(e));
@@ -292,11 +307,26 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
       pending: pendingList.length,
       ask: pendingList.filter((c) => c.intent === "ask").length,
       negative: pendingList.filter((c) => c.intent === "negative").length,
-      replied: stats?.replied ?? 0,
+      replied: kindItems.filter((c) => c.status === "replied").length,
     }),
-    [pendingList, stats],
+    [pendingList, kindItems],
   );
-  const allPlatforms = view?.available.length ? view.available : view?.platforms || [];
+  const isDm = kind === "dm";
+  const switchKind = (next: LeadKind) => {
+    if (next === kind) return;
+    setKind(next);
+    setFilter("pending");
+    setShowStale(false);
+    setPicked([]);
+  };
+  const allPlatforms = isDm
+    ? view?.dmAvailable?.length
+      ? view.dmAvailable
+      : view?.dmPlatforms || []
+    : view?.available.length
+      ? view.available
+      : view?.platforms || [];
+  const kindPalette = isDm ? view?.dmPlatforms || [] : view?.platforms || [];
   const onlineCount = accounts.filter((a) => a.loginStatus === "logged_in").length;
   // 同平台同名多号（重复扫码留下的）用短 id 区分，否则下拉里两行一模一样没法选
   const accountLabel = useMemo(() => accountLabeler(view?.accounts || []), [view]);
@@ -327,10 +357,12 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
           <span><b className="num">{headStats.negative}</b><em>负评</em></span>
           <span><b className="num">{headStats.replied}</b><em>已回复</em></span>
         </div>
+        <HelpLink topic="leads" label="使用说明" />
         <div className="leads-actions">
           <Select
             className="leads-window"
             value={settings.scanWindow}
+            disabled={isDm}
             options={SCAN_WINDOW_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
             onChange={(v) => void saveSettings({ ...settings, scanWindow: v })}
           />
@@ -375,7 +407,7 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
             </Button>
           </Popover>
           <Button type="primary" icon={<ReloadOutlined />} loading={scanning} onClick={() => void scan()}>
-            {scanning ? "抓取中…" : "抓取评论"}
+            {scanning ? "抓取中…" : isDm ? "抓取私信" : "抓取评论"}
           </Button>
           <Tooltip title={settings.autoSend ? "先逐条看一遍话术，勾哪条发哪条" : "会先请你打开「自动发送」，批量回复是真的发出去"}>
             <Button
@@ -395,6 +427,10 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
 
       <section className="panel leads-body">
         <div className="panel-head">
+          <div className="leads-kind">
+            <button type="button" className={kind === "comment" ? "active" : ""} onClick={() => switchKind("comment")}>评论</button>
+            <button type="button" className={kind === "dm" ? "active" : ""} onClick={() => switchKind("dm")}>私信</button>
+          </div>
           <div className="leads-tabs">
             <button type="button" className={filter === "pending" ? "active" : ""} onClick={() => setFilter("pending")}>
               待回复 <b>{headStats.pending}</b>
@@ -415,7 +451,7 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
           <div className="leads-progress">
             <Progress percent={Math.round((progress.done / Math.max(1, progress.total)) * 100)} size="small" status="active" showInfo={false} />
             <span className="muted num">
-              {progress.done + 1}/{progress.total} · 正在回复 {progress.author || "…"}
+              {progress.done + 1}/{progress.total} · {progress.phase === "scan" ? "正在抓取 " + (progress.author || "…") : "正在回复 " + (progress.author || "…")}
             </span>
           </div>
         )}
@@ -425,7 +461,7 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
           <div className="leads-alert" role="status">
             <WarningFilled className="leads-alert-icon" />
             <div className="leads-alert-main">
-              <b>{staleCount} 条评论超过「{SCAN_WINDOW_LABEL[settings.scanWindow]}」还没处理</b>
+              <b>{staleCount} 条{isDm ? "私信" : "评论"}超过「{SCAN_WINDOW_LABEL[settings.scanWindow]}」还没处理</b>
               <small>这个时候再回过去意义不大。展开处理掉（回复或忽略），或者把右上角的时间范围调宽，这条提醒才会消失。</small>
             </div>
             <div className="leads-alert-ops">
@@ -433,8 +469,8 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
                 {showStale ? "收起" : "展开处理"}
               </Button>
               <Popconfirm
-                title={"忽略这 " + staleCount + " 条超期评论？"}
-                description="不再算待回复，也不会被自动回复。评论还在本地，不会被删掉。"
+                title={"忽略这 " + staleCount + " 条超期" + (isDm ? "私信" : "评论") + "？"}
+                description={"不再算待回复，也不会被自动回复。" + (isDm ? "私信" : "评论") + "还在本地，不会被删掉。"}
                 okText="全部忽略"
                 cancelText="取消"
                 onConfirm={() => void ignoreStale()}
@@ -451,14 +487,20 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={
                 filter === "replied" ? (
-                  <span>还没有回复记录。回复成功的评论会留在这里，带平台确认的结果。</span>
+                  <span>还没有{isDm ? "私信" : "评论"}回复记录。回复成功的会留在这里，带平台确认的结果。</span>
                 ) : staleCount > 0 ? (
-                  <span>这个时间范围里没有新的评论。上面那 {staleCount} 条已经超期，点「展开处理」就能看到。</span>
+                  <span>这个时间范围里没有新的{isDm ? "私信" : "评论"}。上面那 {staleCount} 条已经超期，点「展开处理」就能看到。</span>
                 ) : accountFilter.length ? (
                   <span>
-                    这些账号在这个时间范围里没有待回复的评论。
+                    这些账号{isDm ? "现在" : "在这个时间范围里"}没有待回复的{isDm ? "私信" : "评论"}。
                     <br />
-                    把右上角的账号筛选清掉，就能看到其他号的评论。
+                    把右上角的账号筛选清掉，就能看到其他号的{isDm ? "私信" : "评论"}。
+                  </span>
+                ) : isDm ? (
+                  <span>
+                    还没有抓到私信。先确认账号在线（当前 {onlineCount} 个），再点「抓取私信」。
+                    <br />
+                    已接入私信的平台：{kindPalette.length ? kindPalette.map((p) => platformMap[p].name).join("、") : "暂无可用的平台"}。
                   </span>
                 ) : (
                   <span>
@@ -593,15 +635,17 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
             <Alert
               type="info"
               showIcon
-              title="会给这个账号填一条回复，不会碰别人的作品"
-              description="回复会填进你自己的后台评论框。关着自动发送时，到账号窗口确认内容再点发送；平台如果要求验证码，按提示过一次就行。"
+              title={isDm ? "会给这个账号的对方发一条私信，不会群发" : "会给这个账号填一条回复，不会碰别人的作品"}
+              description={isDm
+                ? "私信会填进和对方的会话输入框。关着自动发送时，到账号窗口确认内容再点发送；平台如果要求验证码，按提示过一次就行。"
+                : "回复会填进你自己的后台评论框。关着自动发送时，到账号窗口确认内容再点发送；平台如果要求验证码，按提示过一次就行。"}
             />
           </div>
         )}
       </Modal>
 
       <Modal open={rulesOpen} width={720} title="回复规则" onCancel={() => setRulesOpen(false)} footer={null}>
-        <RulesEditor settings={settings} accounts={view?.accounts || []} onChange={(next) => void saveSettings(next)} />
+        <RulesEditor settings={settings} accounts={view?.accounts || []} kind={kind} onChange={(next) => void saveSettings(next)} />
       </Modal>
     </div>
   );
@@ -610,10 +654,12 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
 function RulesEditor({
   settings,
   accounts,
+  kind,
   onChange,
 }: {
   settings: LeadsSettings;
   accounts: LeadsAccountRef[];
+  kind: LeadKind;
   onChange: (next: LeadsSettings) => void;
 }) {
   const [editing, setEditing] = useState<ReplyRule>();
@@ -631,7 +677,7 @@ function RulesEditor({
   );
 
   const start = (rule?: ReplyRule) => {
-    const base = rule || blankRule();
+    const base = rule || blankRule(kind);
     setEditing(base);
     setKeywords(base.keywords.join("，"));
     setReplies(base.replies.join("\n"));
@@ -662,13 +708,13 @@ function RulesEditor({
     <div className="rules-editor">
       <div className="rules-toolbar">
         <Button size="small" type="primary" onClick={() => start()}>添加规则</Button>
-        <Button size="small" onClick={() => onChange({ ...settings, rules: [...settings.rules, ...PRESETS.filter((p) => !settings.rules.some((r) => r.id === p.id))] })}>
+        <Button size="small" onClick={() => onChange({ ...settings, rules: [...settings.rules, ...PRESETS.filter((p) => (p.kind || "comment") === kind && !settings.rules.some((r) => r.id === p.id))] })}>
           加常用模板
         </Button>
-        <span className="muted">按顺序匹配，命中第一条就停</span>
+        <span className="muted">按顺序匹配，命中第一条就停；评论规则和私信规则互不串用</span>
       </div>
 
-      {settings.rules.length === 0 && <p className="muted">还没有规则。规则决定「哪类评论用什么话术回」，也可以只用手动回复。</p>}
+      {settings.rules.length === 0 && <p className="muted">还没有规则。规则决定「哪类评论或私信用什么话术回」，也可以只用手动回复。</p>}
 
       <div className="rules-list">
         {settings.rules.map((r) => (
@@ -676,6 +722,7 @@ function RulesEditor({
             <Switch size="small" checked={r.enabled} onChange={(v) => onChange({ ...settings, rules: settings.rules.map((x) => (x.id === r.id ? { ...x, enabled: v } : x)) })} />
             <div className="rule-main">
               <b>{r.name}</b>
+              <Tag bordered={false} color={(r.kind || "comment") === "dm" ? "purple" : "blue"}>{LEAD_KIND_LABEL[r.kind === "dm" ? "dm" : "comment"]}</Tag>
               <small className="muted">
                 {MODES.find((m) => m.value === r.mode)?.label}
                 {r.keywords.length ? "：" + r.keywords.join(" / ") : ""} · {r.replies.length} 条话术 · 每日上限 {r.dailyCap}
@@ -720,6 +767,17 @@ function RulesEditor({
             <label>
               <span>规则名</span>
               <Input value={editing.name} placeholder="比如：问价格" onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+            </label>
+            <label>
+              <span>适用类型</span>
+              <Select
+                value={editing.kind === "dm" ? "dm" : "comment"}
+                options={[
+                  { value: "comment", label: "评论" },
+                  { value: "dm", label: "私信" },
+                ]}
+                onChange={(v) => setEditing({ ...editing, kind: v as LeadKind })}
+              />
             </label>
             <label>
               <span>匹配方式</span>

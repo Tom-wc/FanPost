@@ -92,7 +92,7 @@ export function ContentPackPanel({ accounts, setData, onDrafts }: Props) {
     setPicked((p) => (!rowReady(next) ? p.filter((x) => x !== row.id) : rowReady(row) ? p : Array.from(new Set([...p, row.id]))));
   };
   const optionsOf = (row: PackRow) => {
-    const own = accounts.filter((a) => a.platform === row.platform);
+    const own = accounts.filter((a) => a.platform === row.platform && a.loginStatus === "logged_in");
     const count = new Map<string, number>();
     for (const a of own) count.set(accountLabel(a), (count.get(accountLabel(a)) ?? 0) + 1);
     const seen = new Map<string, number>();
@@ -101,7 +101,7 @@ export function ContentPackPanel({ accounts, setData, onDrafts }: Props) {
       const n = (seen.get(base) ?? 0) + 1;
       seen.set(base, n);
       const label = (count.get(base) ?? 0) > 1 ? base + " #" + n : base;
-      return { value: a.id, label: label + (a.loginStatus === "logged_in" ? "" : "（掉线）"), disabled: a.loginStatus !== "logged_in" && !row.accountIds.includes(a.id) };
+      return { value: a.id, label };
     });
   };
   const columns = [
@@ -140,7 +140,7 @@ export function ContentPackPanel({ accounts, setData, onDrafts }: Props) {
             options={options}
             onChange={(ids: string[]) => setAccounts(r, ids)}
             disabled={!options.length}
-            notFoundContent="还没有这个平台的账号"
+            notFoundContent="这个平台没有在线账号"
           />
         );
       },

@@ -15,8 +15,9 @@ const parse = value => {
 
 const makeStore = directory => new PersistentJsonStore({directory, fileName: 'data.json', empty, parse});
 
-test('keeps the previous valid snapshot when the primary file is corrupted', async () => {
+test('keeps the previous valid snapshot when the primary file is corrupted', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fanpost-store-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const store = makeStore(directory);
   await store.load();
   await store.update(data => data.accounts.push('first'));
@@ -30,8 +31,9 @@ test('keeps the previous valid snapshot when the primary file is corrupted', asy
   assert.equal(quarantined.length, 1);
 });
 
-test('recovers a fully written temporary file when the primary is missing', async () => {
+test('recovers a fully written temporary file when the primary is missing', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fanpost-store-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
   await fs.writeFile(path.join(directory, 'data.json.tmp'), JSON.stringify({accounts: ['temporary'], drafts: []}), 'utf8');
   const store = makeStore(directory);
   const status = await store.load();
@@ -40,16 +42,18 @@ test('recovers a fully written temporary file when the primary is missing', asyn
   assert.equal(await fs.readFile(path.join(directory, 'data.json'), 'utf8').then(value => value.includes('temporary')), true);
 });
 
-test('serializes concurrent updates without losing changes', async () => {
+test('serializes concurrent updates without losing changes', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fanpost-store-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const store = makeStore(directory);
   await store.load();
   await Promise.all(Array.from({length: 20}, (_, index) => store.update(data => data.accounts.push(String(index)))));
   assert.equal(store.get().accounts.length, 20);
 });
 
-test('does not retain mutations from a failed update callback', async () => {
+test('does not retain mutations from a failed update callback', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fanpost-store-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const store = makeStore(directory);
   await store.load();
   await assert.rejects(() => store.update(data => {
@@ -59,8 +63,9 @@ test('does not retain mutations from a failed update callback', async () => {
   assert.deepEqual(store.get(), empty);
 });
 
-test('persists the last selected accounts for each publish type', async () => {
+test('persists the last selected accounts for each publish type', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fanpost-store-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const store = makeStore(directory);
   await store.load();
   await store.update(data => {

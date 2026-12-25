@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
-import { Button, Popconfirm, Table, message } from "antd";
-import { DeleteOutlined, EditOutlined, SendOutlined } from "@ant-design/icons";
+import { Button, Modal, Popconfirm, Table, message } from "antd";
+import { DeleteOutlined, EditOutlined, PlayCircleOutlined, SendOutlined } from "@ant-design/icons";
 import type { AppData, ContentType, SavedDraft } from "../../shared/types";
 import { draftLabel } from "../../shared/drafts";
 import { platformMap } from "../../shared/platforms";
+import { localSrc } from "../../shared/mp-html";
 import { PlatformLogo } from "./PlatformLogo";
 
 export function DraftList({
@@ -21,6 +22,7 @@ export function DraftList({
   const [picked, setPicked] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [preview, setPreview] = useState<SavedDraft | null>(null);
   const ready = (d: SavedDraft) => d.mediaPaths.length > 0 && d.accountIds.length > 0 && !!d.title.trim();
   const live = picked.filter((id) => drafts.some((d) => d.id === id));
   const sendable = drafts.filter((d) => live.includes(d.id) && ready(d)).map((d) => d.id);
@@ -74,10 +76,17 @@ export function DraftList({
     {
       title: "素材",
       key: "media",
-      width: 110,
-      render: (_: unknown, d: SavedDraft) => (
-        <span className="muted">{d.mediaPaths.length ? (type === "video" ? "1 个视频" : d.mediaPaths.length + " 张图") : "未添加"}</span>
-      ),
+      width: 130,
+      render: (_: unknown, d: SavedDraft) =>
+        !d.mediaPaths.length ? (
+          <span className="muted">未添加</span>
+        ) : type === "video" ? (
+          <button type="button" className="record-title" onClick={() => setPreview(d)} title="预览这条草稿的视频">
+            <PlayCircleOutlined /> 预览视频
+          </button>
+        ) : (
+          <span className="muted">{d.mediaPaths.length} 张图</span>
+        ),
     },
     {
       title: "账号",
@@ -148,6 +157,20 @@ export function DraftList({
         pagination={{ pageSize: 8, hideOnSinglePage: true }}
         locale={{ emptyText: <div className="empty-block">还没有草稿。在发布页填了内容后点「保存草稿」，会出现在这里。</div> }}
       />
+      <Modal
+        open={!!preview}
+        title={preview ? draftLabel(preview) : ""}
+        footer={null}
+        width={760}
+        onCancel={() => setPreview(null)}
+      >
+        {preview?.mediaPaths[0] ? (
+          <video className="draft-video" src={localSrc(preview.mediaPaths[0])} controls autoPlay playsInline />
+        ) : null}
+        {preview && preview.mediaPaths.length > 1 ? (
+          <div className="muted draft-video-tip">这条草稿带了 {preview.mediaPaths.length} 个文件，先播第一个：{preview.mediaPaths[0].split(/[\\/]/).pop()}</div>
+        ) : null}
+      </Modal>
     </section>
   );
 }

@@ -2,7 +2,17 @@ import type { Platform } from "./types";
 
 export type Intent = "ask" | "negative" | "spam" | "other";
 export type LeadStatus = "pending" | "replied" | "ignored" | "failed";
+export type LeadKind = "comment" | "dm";
 export type MatchMode = "any" | "all" | "none" | "exact" | "always";
+
+export const LEAD_KIND_LABEL: Record<LeadKind, string> = {
+  comment: "评论",
+  dm: "私信",
+};
+
+export function itemKind(item: { kind?: LeadKind }): LeadKind {
+  return item.kind === "dm" ? "dm" : "comment";
+}
 /** 抓取时效：只收这个时间范围内发出的评论 */
 export type ScanWindow = "latest" | "1d" | "3d" | "7d" | "30d" | "all";
 
@@ -24,6 +34,8 @@ export interface CommentItem {
   timeText?: string;
   /** 页面没给出任何时间线索，只能当新评论处理 */
   timeUnknown?: boolean;
+  /** 评论或私信；老数据没有这个字段，按评论处理 */
+  kind?: LeadKind;
   intent: Intent;
   status: LeadStatus;
   replyText?: string;
@@ -35,6 +47,8 @@ export interface ReplyRule {
   id: string;
   name: string;
   enabled: boolean;
+  /** 这条规则只作用于评论或私信；老规则没有这个字段，按评论处理 */
+  kind?: LeadKind;
   platforms: Platform[];
   /** 只对这几个账号生效（账号 id）；空 = 上面选中平台的全部账号 */
   accounts: string[];
@@ -79,6 +93,11 @@ export function replyGapSec(settings: LeadsSettings, sameAccount: boolean): numb
   if (sameAccount) return base;
   const extra = Math.max(0, Math.min(settings.switchAccountGapSec, 600));
   return Math.min(base + extra, 900);
+}
+
+export function commentPageNeedsReload(attempt: number, currentUrl: string, path: string): boolean {
+  if (attempt > 0) return true;
+  return !String(currentUrl || "").includes(path);
 }
 
 export const SCAN_WINDOW_OPTIONS: Array<{ value: ScanWindow; label: string; hint: string }> = [
@@ -139,6 +158,8 @@ export function classifyIntent(content: string): Intent {
 
 export function matchRule(rule: ReplyRule, item: CommentItem): boolean {
   if (!rule.enabled) return false;
+  // 评论规则和私信规则各管各的：一键回复时不会把评论话术发到私信里
+  if ((rule.kind === "dm" ? "dm" : "comment") !== itemKind(item)) return false;
   if (rule.platforms.length && !rule.platforms.includes(item.platform)) return false;
   // 规则可以只盯某几个号：同平台多号时，福利号和专业号能各用一套话术
   if (rule.accounts?.length && !rule.accounts.includes(item.accountId)) return false;
@@ -234,6 +255,7 @@ export function parseCommentTime(raw: string | undefined, now = Date.now()): num
   const text = flat
     .replace(/^(发表于|发布于|评论于|评论时间|时间)\s*:?\s*/, "")
     .replace(/^(edited|posted)\s*/i, "")
+    .replace(/\s*来自\s*.*$/, "")
     .trim();
   if (!text || text.length > 40) return undefined;
 
@@ -342,11 +364,26 @@ export interface WindowFilterResult {
 }
 
 /**
- * 按时效收评论。整页都拿不到时间时不做过滤——宁可多收，也不能因为没适配就把评论全丢了。
+ * 按时效收评论和私信。整页都拿不到时间时不做过滤——宁可多收，也不能因为没适配就把评论全丢了。
  */
 export function applyScanWindow(items: CommentItem[], w: ScanWindow, now = Date.now()): WindowFilterResult {
   if (!items.length) return { kept: [], skipped: 0, unknown: 0, unfiltered: false };
   if (w === "all") return { kept: items, skipped: 0, unknown: 0, unfiltered: false };
+  const comments = items.filter((i) => itemKind(i) === "comment");
+  const dms = items.filter((i) => itemKind(i) === "dm");
+  const dmWindow: ScanWindow = w === "latest" ? "3d" : w;
+  const c = applyCommentWindow(comments, w, now);
+  const d = applyCommentWindow(dms, dmWindow, now);
+  return {
+    kept: [...d.kept, ...c.kept],
+    skipped: c.skipped + d.skipped,
+    unknown: c.unknown + d.unknown,
+    unfiltered: (comments.length > 0 && c.unfiltered) || (dms.length > 0 && d.unfiltered),
+  };
+}
+
+function applyCommentWindow(items: CommentItem[], w: ScanWindow, now: number): WindowFilterResult {
+  if (!items.length) return { kept: [], skipped: 0, unknown: 0, unfiltered: false };
 
   const known = items.filter((i) => !i.timeUnknown && typeof i.postedAt === "number" && i.postedAt > 0);
   if (!known.length) return { kept: items, skipped: 0, unknown: items.length, unfiltered: true };
@@ -447,6 +484,25 @@ export function mergeComments(existing: CommentItem[], incoming: CommentItem[], 
       continue;
     }
     // 已处理过的状态不能被抓取覆盖，只更新内容；时间在这一轮抓到了就补上
+    const isFreshDm = itemKind(item) === "dm" && (item.content || "") !== (old.content || "");
+    if (isFreshDm) {
+      // 私信会话又来新消息 → 重新变回待回复，不然会漏掉
+      map.set(item.id, {
+        ...old,
+        content: item.content,
+        author: item.author,
+        itemTitle: item.itemTitle || old.itemTitle,
+        postedAt: item.postedAt ?? old.postedAt,
+        timeText: item.timeText || old.timeText,
+        timeUnknown: item.postedAt ? false : old.timeUnknown,
+        createdAt: item.postedAt ?? old.createdAt,
+        intent: item.intent,
+        status: "pending",
+        replyText: undefined,
+        repliedAt: undefined,
+      });
+      continue;
+    }
     map.set(item.id, {
       ...old,
       content: item.content,
@@ -494,6 +550,7 @@ export function normalizeRule(raw: unknown, index: number): ReplyRule | undefine
     id: text(raw.id) || "r" + index,
     name: text(raw.name) || "规则 " + (index + 1),
     enabled: raw.enabled !== false,
+    kind: raw.kind === "dm" ? "dm" : "comment",
     platforms: platforms as Platform[],
     accounts: Array.isArray(raw.accounts) ? raw.accounts.map((a) => text(a)).filter(Boolean) : [],
     mode: MODES.includes(raw.mode as MatchMode) ? (raw.mode as MatchMode) : "any",
@@ -570,4 +627,7 @@ export interface LeadsView {
   available: Platform[];
   /** 界面上按账号筛选用：带上账号名，才能分清同平台的两个号 */
   accounts: LeadsAccountRef[];
+  /** 已接入私信的平台（PC 端有私信入口且结构已适配） */
+  dmPlatforms?: Platform[];
+  dmAvailable?: Platform[];
 }

@@ -4,7 +4,7 @@ import type { LeaveGuard } from "./PublishComposer";
 
 type Choice = "save" | "discard" | "cancel";
 
-const DRAFT_TEXT = { title: "是否保存草稿？", body: "不保存的话，已填的素材、标题、正文、话题和分平台内容都会清空。", save: "保存草稿" };
+const DRAFT_TEXT: { title: string; body: string; save: string; leave?: string } = { title: "是否保存草稿？", body: "不保存的话，已填的素材、标题、正文、话题和分平台内容都会清空。", save: "保存草稿" };
 
 export function useLeaveConfirm(guard: RefObject<LeaveGuard | undefined>) {
   const [open, setOpen] = useState(false);
@@ -41,7 +41,7 @@ export function useLeaveConfirm(guard: RefObject<LeaveGuard | undefined>) {
           取消
         </Button>,
         <Button key="discard" danger onClick={() => void choose("discard")}>
-          不保存离开
+          {text.leave ?? "不保存离开"}
         </Button>,
         <Button key="save" type="primary" loading={saving} onClick={() => void choose("save")}>
           {text.save}

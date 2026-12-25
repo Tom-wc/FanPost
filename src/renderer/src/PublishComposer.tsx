@@ -5,6 +5,7 @@ import { ClockCircleOutlined, DownOutlined, SaveOutlined, SendOutlined, Thunderb
 import type { AppData, ContentOverrides, ContentType, Platform, SavedDraft } from "../../shared/types";
 import { BLANK_SNAPSHOT, snapshotKey, type ComposerSnapshot, type DraftInput } from "../../shared/drafts";
 import { platformMap } from "../../shared/platforms";
+import { localSrc } from "../../shared/mp-html";
 import { checkContent, isAssisted, supportsType } from "../../shared/platform-rules";
 import { accountLabel, accountWho } from "../../shared/accounts";
 import { DECLARATIONS, DECLARATION_LABELS, DEFAULT_DECLARATION, declarationGaps, type Declaration } from "../../shared/declarations";
@@ -24,7 +25,7 @@ const blankContent: CommonContent = { title: "", description: "", topics: [] };
 export interface LeaveGuard {
   isDirty: () => boolean;
   save: () => Promise<boolean>;
-  text?: { title: string; body: string; save: string };
+  text?: { title: string; body: string; save: string; leave?: string };
 }
 const snapshotOf = (d: SavedDraft): ComposerSnapshot => ({
   media: d.mediaPaths,
@@ -95,7 +96,9 @@ export function PublishComposer({
     [scheduled, setScheduled] = useState<{ id: string; at: string } | undefined>(undefined),
     [pickOpen, setPickOpen] = useState(false),
     [draftTime, setDraftTime] = useState<Dayjs | null>(null);
-  const usable = useMemo(() => data.accounts.filter((a) => supportsType(a.platform, type)), [data.accounts, type]);
+  const supported = useMemo(() => data.accounts.filter((a) => supportsType(a.platform, type)), [data.accounts, type]);
+  const usable = useMemo(() => supported.filter((a) => a.loginStatus === "logged_in"), [supported]);
+  const offlineCount = supported.length - usable.length;
   const unsupported = useMemo(
     () => Array.from(new Set(data.accounts.filter((a) => !supportsType(a.platform, type)).map((a) => a.platform))),
     [data.accounts, type],
@@ -188,9 +191,6 @@ export function PublishComposer({
         new Set(usable.filter((a) => accountIds.includes(a.id)).map((a) => a.platform)),
       ),
     [usable, accountIds],
-  );
-  const offlineSelected = usable.filter(
-    (a) => accountIds.includes(a.id) && a.loginStatus === "logged_out",
   );
   const imageCount = isVideo ? 0 : media.length;
   const issues = selectedPlatforms.flatMap((p) =>
@@ -494,7 +494,14 @@ export function PublishComposer({
           <MediaPicker type={type} media={media} onChange={(next) => void onMedia(next)} />
           {isVideo && media[0] && (
             <div className="cover-row">
-              {coverPreview ? <Image className="cover-preview" src={coverPreview} alt="视频封面" width={200} /> : <div className="cover-empty">暂无封面</div>}
+              {coverPreview ? (
+                <Image className="cover-preview" src={coverPreview} alt="视频封面" width={200} />
+              ) : (
+                <div>
+                  <video className="cover-video" src={localSrc(media[0]) + "#t=0.1"} preload="metadata" muted playsInline />
+                  <div className="cover-hint">没单独设封面，发布时用首帧</div>
+                </div>
+              )}
               <Space direction="vertical">
                 <Button onClick={() => void extractCover(media[0])}>重新提取首帧</Button>
                 <Button onClick={() => void pickCover()}>选择封面图片</Button>
@@ -527,7 +534,7 @@ export function PublishComposer({
             <HelpLink topic="pick" label="" />
           </header>
           {usable.length === 0 ? (
-            <Empty description={data.accounts.length ? "已添加的账号都不支持" + (isVideo ? "视频" : "图文") + "，请先到账号页添加" : "还没有账号，请先到账号页添加"} />
+            <Empty description={supported.length ? "能发" + (isVideo ? "视频" : "图文") + "的账号都掉线了，请先到账号页重新登录" : data.accounts.length ? "已添加的账号都不支持" + (isVideo ? "视频" : "图文") + "，请先到账号页添加" : "还没有账号，请先到账号页添加"} />
           ) : (
             <>
               <Checkbox
@@ -551,7 +558,6 @@ export function PublishComposer({
                   const toggle = (id: string) =>
                     void saveSelection(accountIds.includes(id) ? accountIds.filter((x) => x !== id) : [...accountIds, id]);
                   const assisted = isAssisted(platform, type);
-                  const offline = list.some((a) => a.loginStatus === "logged_out");
                   const closed = multi && collapse.isCollapsed(platform);
                   return (
                     <div className={"pick-row" + (picked ? " on" : "") + (multi ? " is-multi" : "") + (closed ? " is-closed" : "")} key={platform}>
@@ -561,13 +567,12 @@ export function PublishComposer({
                           className="pick-platform"
                           aria-pressed={picked === list.length}
                           onClick={multi ? toggleAll : () => toggle(list[0].id)}
-                          title={multi ? (picked === list.length ? "取消全部" : "全选该平台") : accountWho(list[0]) + (offline ? "（已掉线）" : "")}
+                          title={multi ? (picked === list.length ? "取消全部" : "全选该平台") : accountWho(list[0])}
                         >
                           <span className={"pick-check" + (picked === list.length ? " full" : picked ? " part" : "")} />
                           <PlatformLogo platform={platform} />
                           <b>{platformMap[platform].name}</b>
                           {assisted && <small className="pick-tag">辅助</small>}
-                          {!multi && offline && <i className="dot is-logged_out pick-off" aria-label="已掉线" />}
                           {multi && <span className="pick-count num">{picked}/{list.length}</span>}
                         </button>
                         {multi && (
@@ -591,13 +596,12 @@ export function PublishComposer({
                                 key={a.id}
                                 type="button"
                                 aria-pressed={on}
-                                className={"pick-account" + (on ? " on" : "") + (a.loginStatus === "logged_out" ? " off" : "")}
+                                className={"pick-account" + (on ? " on" : "")}
                                 onClick={() => toggle(a.id)}
                                 title={accountWho(a) + (a.remark ? "（" + a.name + "）" : "")}
                               >
                                 <i className={"dot is-" + a.loginStatus} />
                                 <span className="chip-text">{accountLabel(a)}</span>
-                                {a.loginStatus === "logged_out" && <small className="bad">掉线</small>}
                               </button>
                             );
                           })}
@@ -607,6 +611,7 @@ export function PublishComposer({
                   );
                 })}
               </div>
+              {offlineCount > 0 && <div className="pick-hidden muted">另有 {offlineCount} 个账号已掉线，没有列出；到账号页重新登录后会出现</div>}
               {unsupported.length > 0 && (
                 <div className="pick-unsupported" aria-label={"暂不支持" + (isVideo ? "视频" : "图文") + "的平台"}>
                   <span>暂不支持{isVideo ? "视频" : "图文"}</span>
@@ -641,11 +646,6 @@ export function PublishComposer({
                 ：同平台账号自动错开 {settings.samePlatformGapMin} 分钟以上
               </li>
             )}
-            {offlineSelected.map((a) => (
-              <li key={a.id} className="bad">
-                {accountWho(a)} 已掉线，请先重新登录
-              </li>
-            ))}
             {issues.length === 0 && selectedPlatforms.length > 0 && <li className="ok">内容符合各平台规则</li>}
             {safety.loaded && !safety.rules && <li className="bad">{RULES_MISSING}</li>}
             {safety.rules && safetyItems.length === 0 && selectedPlatforms.length > 0 && <li className="ok">安全检查通过</li>}

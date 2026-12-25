@@ -19,8 +19,9 @@ test("加密后看不到原文，解密还原；旧的明文照样能读", () =>
   assert.equal(openWith(dec, "﻿{}"), "{}");
 });
 
-test("数据文件：旧明文读进来后改成加密保存，明文备份删掉", async () => {
+test("数据文件：旧明文读进来后改成加密保存，明文备份删掉", async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "fanpost-seal-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const file = path.join(dir, "data.json");
   await fs.writeFile(file, JSON.stringify({ items: ["账号备注"] }), "utf8");
   await fs.writeFile(file + ".bak", JSON.stringify({ items: ["旧备注"] }), "utf8");

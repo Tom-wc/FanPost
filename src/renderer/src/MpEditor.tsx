@@ -6,11 +6,14 @@ import type { MpDraft, MpDraftInput } from "../../shared/mp-drafts";
 import { MP_NOTES, MP_RULES, checkMpArticle } from "../../shared/mp-rules";
 import { RULES_MISSING, mpDeclaration, reviewMp } from "../../shared/safety-review";
 import { MpRichEditor } from "./MpRichEditor";
+import type { ImageSlot } from "../../shared/image-studio";
 import { htmlFromText, pathFromSrc } from "../../shared/mp-html";
 import { useSafetyRules, safetyReason } from "./safety";
 import { HelpLink } from "./Tutorial";
 import { ensureLicensed, handleQuota } from "./LicensePanel";
 import type { LeaveGuard } from "./PublishComposer";
+import { useMpHealth } from "./useMpHealth";
+import { MpHealthAlert } from "./MpHealthAlert";
 
 const errText = (e: unknown) => safetyReason(e) || String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "").replace(/^QUOTA:/, "");
 const count = (s: string) => Array.from(s.trim()).length;
@@ -30,23 +33,24 @@ interface Props {
   setData: (d: AppData) => void;
   onSaved: (id: string) => void;
   guard?: RefObject<LeaveGuard | undefined>;
+  autoImageSlots?: ImageSlot[];
 }
 
 const MP_LEAVE_TEXT = { title: "文章还没保存，是否保存？", body: "不保存的话，这次改的标题、正文、封面和设置都会丢失。", save: "保存到本机" };
 const mpKey = (x: MpDraftInput) => JSON.stringify([x.title, x.author, x.digest, x.html, x.cover ?? "", x.sourceUrl, x.openComment, !!x.repost]);
 
-export function MpEditor({ initial, draft, setData, onSaved, guard }: Props) {
+export function MpEditor({ initial, draft, setData, onSaved, guard, autoImageSlots }: Props) {
   const [a, setA] = useState<MpDraftInput>(() => (initial.html.trim() ? initial : { ...initial, html: htmlFromText(initial.text, initial.images) }));
   const [id, setId] = useState(draft?.id);
   const [baseline, setBaseline] = useState(() => mpKey(a));
   const dirty = mpKey(a) !== baseline && (!!id || !!a.title.trim() || !!a.text.trim());
   const [busy, setBusy] = useState("");
   const [step, setStep] = useState("");
-  const [appId, setAppId] = useState("");
+  const mp = useMpHealth();
+  const appId = mp.appId;
   const [coverPreview, setCoverPreview] = useState("");
   const safety = useSafetyRules();
   useEffect(() => {
-    void window.fanpost.getMp().then((r) => setAppId(r.appId)).catch(() => undefined);
     return window.fanpost.onMpProgress(setStep);
   }, []);
   useEffect(() => {
@@ -109,6 +113,7 @@ export function MpEditor({ initial, draft, setData, onSaved, guard }: Props) {
         Modal.success({ title: "已存进公众号草稿箱", content: MP_NOTES[0] });
       } catch (e) {
         if (!handleQuota(e)) message.error(errText(e));
+        void mp.recheck();
       } finally {
         setBusy("");
         setStep("");
@@ -177,7 +182,7 @@ export function MpEditor({ initial, draft, setData, onSaved, guard }: Props) {
               <p className="muted">采集的排版和配图按原位置显示，所见即所存。点图片可以删掉，或在正文配图和转发预览图之间切换；单张超过 1MB 会自动压缩</p>
             </div>
           </header>
-          <MpRichEditor html={a.html} onChange={setHtml} />
+          <MpRichEditor html={a.html} onChange={setHtml} onCover={(f) => set("cover", f)} autoSlots={autoImageSlots} />
         </section>
       </div>
       <aside className="composer-side">
@@ -186,10 +191,11 @@ export function MpEditor({ initial, draft, setData, onSaved, guard }: Props) {
             <span className="step-no num">03</span>
             <div>
               <h3>发到公众号</h3>
-              <p className="muted">{appId ? "已连接 " + appId : "还没填 AppID，只能复制"}</p>
+              <p className={"mp-status is-" + mp.status.tone}>{mp.checking ? "正在检测接口 " + appId : mp.status.label}</p>
             </div>
             <HelpLink topic="mp" label="" />
           </header>
+          <MpHealthAlert mp={mp} />
           <div className="mp-cover">
             {coverPreview || a.images[0] ? <Image src={coverPreview || undefined} width={96} height={41} preview={!!coverPreview} fallback="" /> : <span className="mp-cover-empty"><PictureOutlined /></span>}
             <div>

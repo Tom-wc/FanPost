@@ -12,26 +12,32 @@ import {
   OrderedListOutlined,
   PictureOutlined,
   RedoOutlined,
+  ThunderboltOutlined,
   UnderlineOutlined,
   UndoOutlined,
   UnorderedListOutlined,
 } from "@ant-design/icons";
 import { imageTag } from "../../shared/mp-html";
+import type { ImageSlot } from "../../shared/image-studio";
 import { MpTypeset } from "./MpTypeset";
+import { ImageStudio } from "./ImageStudio";
 
 interface Props {
   html: string;
   onChange: (html: string) => void;
+  onCover?: (file: string) => void;
+  autoSlots?: ImageSlot[];
 }
 
 type Cmd = [string, string?];
 
 const exec = (cmd: string, value?: string) => document.execCommand(cmd, false, value);
 
-export function MpRichEditor({ html, onChange }: Props) {
+export function MpRichEditor({ html, onChange, onCover, autoSlots }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const range = useRef<Range | null>(null);
   const [picked, setPicked] = useState<HTMLImageElement | null>(null);
+  const [studioOpen, setStudioOpen] = useState(() => Boolean(autoSlots?.length));
   const [counts, setCounts] = useState({ body: 0, preview: 0 });
   const recount = () => {
     const imgs = [...(ref.current?.querySelectorAll("img") ?? [])];
@@ -64,9 +70,7 @@ export function MpRichEditor({ html, onChange }: Props) {
     keepRange();
     emit();
   };
-  const insertImages = async () => {
-    keepRange();
-    const files = await window.fanpost.pickFiles("images");
+  const insertFiles = (files: string[], note: string) => {
     if (!files.length) return;
     restore();
     if (!range.current) {
@@ -79,7 +83,16 @@ export function MpRichEditor({ html, onChange }: Props) {
     exec("insertHTML", files.map((f) => imageTag(f)).join(""));
     keepRange();
     emit();
-    message.success("已在光标处插入 " + files.length + " 张图");
+    message.success(note);
+  };
+  const insertImages = async () => {
+    keepRange();
+    const files = await window.fanpost.pickFiles("images");
+    insertFiles(files, "已在光标处插入 " + files.length + " 张图");
+  };
+  const openStudio = () => {
+    keepRange();
+    setStudioOpen(true);
   };
   const selectImage = (e: React.MouseEvent) => {
     const t = e.target as HTMLElement;
@@ -137,6 +150,7 @@ export function MpRichEditor({ html, onChange }: Props) {
         <input type="color" aria-label="文字颜色" title="文字颜色" onChange={(e) => run(["foreColor", e.target.value])} />
         <Divider type="vertical" />
         <Button size="small" icon={<PictureOutlined />} onClick={() => void insertImages()}>在光标处插图</Button>
+        <Button size="small" icon={<ThunderboltOutlined />} onClick={openStudio}>AI 生图</Button>
         <Divider type="vertical" />
         <MpTypeset html={html} onApply={(next) => onChange(next)} />
         <span className="mp-rich-count muted">正文图 {counts.body} · 预览图 {counts.preview}</span>
@@ -148,6 +162,13 @@ export function MpRichEditor({ html, onChange }: Props) {
           <Button size="small" danger icon={<DeleteOutlined />} onClick={removePicked}>删除这张图</Button>
         </div>
       )}
+      <ImageStudio
+        open={studioOpen}
+        onClose={() => setStudioOpen(false)}
+        onInsert={(files) => insertFiles(files, "已在光标处插入 " + files.length + " 张 AI 配图")}
+        onCover={onCover}
+        initialSlots={autoSlots}
+      />
       <div
         ref={ref}
         className="mp-rich-body"

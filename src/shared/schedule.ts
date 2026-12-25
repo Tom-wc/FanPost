@@ -73,10 +73,3 @@ export function missedSchedules(drafts: PublishDraft[], tasks: Pick<PublishTask,
     .sort((a, b) => Date.parse(a.scheduledAt!) - Date.parse(b.scheduledAt!))
     .map((d) => ({ id: d.id, title: d.title, type: d.type, scheduledAt: d.scheduledAt!, pending: openCount.get(d.id) ?? 0 }));
 }
-
-export function upcomingSchedules(drafts: PublishDraft[], tasks: Pick<PublishTask, "draftId" | "status">[], now: number) {
-  const open = new Set(tasks.filter((t) => OPEN.includes(t.status)).map((t) => t.draftId));
-  return drafts
-    .filter((d) => isScheduled(d) && open.has(d.id) && Date.parse(d.scheduledAt!) > now)
-    .sort((a, b) => Date.parse(a.scheduledAt!) - Date.parse(b.scheduledAt!));
-}

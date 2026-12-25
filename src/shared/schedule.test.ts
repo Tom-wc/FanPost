@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dueDrafts, missedSchedules, nextDueDraft, packScheduleTimes, scheduledAtOf, upcomingSchedules } from "./schedule.ts";
+import { dueDrafts, missedSchedules, nextDueDraft, packScheduleTimes, scheduledAtOf } from "./schedule.ts";
 
 const NOW = Date.parse("2026-11-13T12:00:00Z");
 const draft = (id: string, at?: string) => ({ id, title: id, type: "image_text" as const, description: "", topics: [], mediaPaths: [], accountIds: [], createdAt: "", ...(at ? { scheduledAt: at } : {}) });
@@ -24,7 +24,6 @@ test("错过的时间点列出来，带待发条数，按时间排", () => {
   const missed = missedSchedules(drafts, tasks, NOW);
   assert.deepEqual(missed.map((m) => m.id), ["b"]);
   assert.equal(missed[0]!.pending, 2);
-  assert.deepEqual(upcomingSchedules(drafts, tasks, NOW).map((d) => d.id), ["a"]);
 });
 
 test("定时时间只接受合理范围，坏了不存", () => {

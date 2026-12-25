@@ -115,9 +115,18 @@ test("账号掉线、找不到、没添加的行标红", () => {
   const { rows } = planPacks([spec], accounts);
   const row = (p: string) => rows.find((r) => r.platform === p)!;
   assert.match(row("kuaishou").problems.join(), /掉线/);
+  assert.deepEqual(row("kuaishou").accountIds, []);
   assert.match(row("douyin").problems.join(), /找不到/);
   assert.match(row("bilibili").problems.join(), /还没有添加/);
   assert.ok(rows.every((r) => !rowReady(r)));
+});
+
+test("指定的账号掉线时不选上，行里写明掉线", () => {
+  const spec: PackSpec = { name: "指定掉线", common: {}, targets: [{ platform: "douyin", account: "抖音一号", part: { video: "C:/p/抖音.mp4", title: "t" } }] };
+  const row = planPacks([spec], accounts).rows[0];
+  assert.deepEqual(row.accountIds, []);
+  assert.match(row.problems.join(), /抖音一号.*掉线/);
+  assert.ok(!rowReady(row));
 });
 
 test("超长标题自动缩短并提示", () => {

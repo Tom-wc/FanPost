@@ -13,18 +13,22 @@ import {
   parseCommentTime,
   renderReply,
   firstRuleFor,
+  itemKind,
   pickReply,
   replyBlockedReason,
   replyGapSec,
   ruleBudgetKey,
   sortQueue,
+  commentPageNeedsReload,
   DEFAULT_LEADS_SETTINGS,
   type CommentItem,
   type Intent,
+  type LeadKind,
   type LeadsSettings,
 } from "../../shared/leads";
 import type { BrowserManager } from "../browser-manager";
-import { EXTRACT_SCRIPT, fillScript, COMMENT_PAGES, PROBE_SCRIPT, SCANNABLE } from "./platforms";
+import { EXTRACT_SCRIPT, fillScript, COMMENT_PAGES, PROBE_SCRIPT, pickWorks, SCANNABLE, type CommentPageConfig } from "./platforms";
+import { DM_PAGES, DM_SCANNABLE, dmFillScript, isSystemDm, type DmPageConfig } from "./dm-pages";
 
 const FILE = () => path.join(app.getPath("userData"), "leads.json");
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -70,7 +74,9 @@ async function load(): Promise<LeadsFile> {
   const obj = (parsed && typeof parsed === "object" ? parsed : {}) as Record<string, unknown>;
   cache = {
     settings: normalizeLeadsSettings(obj.settings),
-    comments: Array.isArray(obj.comments) ? (obj.comments as CommentItem[]).filter((c) => c && c.id) : [],
+    comments: Array.isArray(obj.comments)
+      ? (obj.comments as CommentItem[]).filter((c) => c && c.id).map((c) => ({ ...c, kind: itemKind(c) }))
+      : [],
     budgets: (obj.budgets && typeof obj.budgets === "object" ? obj.budgets : {}) as Record<string, Budget>,
     // 老数据没有这个字段，读出来是空表，配额从今天重新记，不会误挡
     ruleBudgets: (obj.ruleBudgets && typeof obj.ruleBudgets === "object" ? obj.ruleBudgets : {}) as Record<string, RuleBudget>,
@@ -95,20 +101,28 @@ interface RawItem {
   author: string;
   content: string;
   itemTitle: string;
+  /** 评论所属作品 id（抖音要进作品详情页才看得到评论） */
+  itemId?: string;
   /** 平台上显示的时间文本，比如「5天前」「2024-10-02」 */
   time?: string;
 }
 
-function toItems(account: Account, raw: RawItem[], now = Date.now()): CommentItem[] {
+function toItems(account: Account, raw: RawItem[], now = Date.now(), kind: LeadKind = "comment"): CommentItem[] {
   const out: CommentItem[] = [];
   const seen = new Set<string>();
   for (const r of raw) {
     const content = (r.content || "").trim();
-    if (!content) continue;
-    // 转发链（//@xxx: ...）不是评论，回过去等于在别人的转发下留言，直接跳过
-    if (/^\/\/@/.test(content)) continue;
     const author = (r.author || "").trim();
-    const commentId = hash(author + "|" + content);
+    if (kind === "dm") {
+      if (!author || isSystemDm(author)) continue;
+    } else {
+      if (!content) continue;
+      // 转发链（//@xxx: ...）不是评论，回过去等于在别人的转发下留言，直接跳过
+      if (/^\/\/@/.test(content)) continue;
+    }
+    const itemId = (r.itemId || "").trim();
+    // 私信按会话（对方）归并，同一个人换了新消息还是同一条会话记录
+    const commentId = kind === "dm" ? hash("dm|" + author) : hash(author + "|" + content + (itemId ? "|" + itemId : ""));
     const id = commentKey(account.platform, account.id, commentId);
     if (seen.has(id)) continue;
     seen.add(id);
@@ -119,16 +133,17 @@ function toItems(account: Account, raw: RawItem[], now = Date.now()): CommentIte
       platform: account.platform,
       accountId: account.id,
       accountName: account.name || account.id,
-      itemId: "",
-      itemTitle: r.itemTitle || "",
+      itemId: kind === "dm" ? "" : itemId,
+      itemTitle: kind === "dm" ? "" : r.itemTitle || "",
       commentId,
       author: author || "（未识别）",
-      content,
+      content: content || "（对方发来一条消息）",
       // 拿不到平台时间就退回抓取时间，界面上会标成「时间未知」
       createdAt: postedAt ?? now,
       postedAt,
       timeText: timeText || undefined,
       timeUnknown: postedAt === undefined,
+      kind,
       intent: classifyIntent(content) as Intent,
       status: "pending",
     });
@@ -165,6 +180,186 @@ let scanning = false;
 let replying = false;
 const replyingAccounts = new Set<string>();
 
+interface ExtractedResult {
+  items?: RawItem[];
+  replyButtons?: number;
+  url?: string;
+}
+
+function parseExtracted(json: unknown): ExtractedResult {
+  if (typeof json !== "string" || !json) return { items: [] };
+  try {
+    const parsed = JSON.parse(json) as ExtractedResult;
+    return parsed && typeof parsed === "object" ? parsed : { items: [] };
+  } catch {
+    return { items: [] };
+  }
+}
+
+type ListPageCfg = Pick<CommentPageConfig, "listUrl" | "listUrls" | "extract" | "waitMs">;
+
+async function extractList(browsers: BrowserManager, account: Account, cfg: ListPageCfg, maxWorks: number): Promise<ExtractedResult> {
+  const script = (cfg.extract || EXTRACT_SCRIPT).replace(/__MAX_WORKS__/g, String(Math.max(1, maxWorks)));
+  const urls = cfg.listUrls && cfg.listUrls.length ? cfg.listUrls : [cfg.listUrl];
+  return browsers.withHiddenPage(account, async (wc) => {
+    const items: RawItem[] = [];
+    let replyButtons = 0;
+    let url = "";
+    for (const target of urls) {
+      await wc.loadURL(target).catch(() => undefined);
+      await wait(cfg.waitMs || 4000);
+      const parsed = parseExtracted(await wc.executeJavaScript(script, true).catch(() => ""));
+      url = String(parsed.url || wc.getURL() || url);
+      if (/\/(login|passport|sso)\b|login\./i.test(url)) return { items: [], replyButtons: 0, url };
+      replyButtons += parsed.replyButtons || 0;
+      for (const it of parsed.items || []) items.push(it);
+    }
+    return { items, replyButtons, url };
+  });
+}
+
+/** 列表页没有评论可抓的平台（抖音）：先查有评论的作品，再逐个开详情页抓评论 */
+async function extractByWorks(
+  browsers: BrowserManager,
+  account: Account,
+  cfg: CommentPageConfig,
+  maxWorks: number,
+): Promise<ExtractedResult> {
+  if (!cfg.works || !cfg.itemUrl || !cfg.extract) return { items: [] };
+  const buildUrl = cfg.itemUrl;
+  return browsers.withHiddenPage(account, async (wc) => {
+    await wc.loadURL(cfg.listUrl).catch(() => undefined);
+    await wait(cfg.waitMs || 4000);
+    const landed = String(wc.getURL());
+    if (/\/(login|passport|sso)\b|login\./i.test(landed)) return { items: [], url: landed };
+    const rawWorks = (await wc.executeJavaScript(cfg.works as string, true).catch(() => "")) as string;
+    const works = pickWorks(rawWorks, Math.max(1, maxWorks));
+    const items: RawItem[] = [];
+    let replyButtons = 0;
+    for (const w of works) {
+      await wc.loadURL(buildUrl(w.id)).catch(() => undefined);
+      await wait(cfg.waitMs || 4000);
+      const parsed = parseExtracted(await wc.executeJavaScript(cfg.extract as string, true).catch(() => ""));
+      replyButtons += parsed.replyButtons || 0;
+      for (const it of parsed.items || []) items.push({ ...it, itemId: w.id, itemTitle: it.itemTitle || w.title });
+    }
+    return { items, replyButtons, url: works.length ? String(wc.getURL()) : landed };
+  });
+}
+
+export interface ReplyFillResult {
+  ok?: boolean;
+  sent?: boolean;
+  error?: string;
+  sendButton?: string;
+  verify?: string;
+  status?: number;
+  message?: string;
+}
+
+function parseFill(raw: unknown): ReplyFillResult {
+  try {
+    const parsed = JSON.parse(String(raw || "{}")) as ReplyFillResult;
+    return parsed && typeof parsed === "object" ? parsed : { ok: false, error: "页面脚本没有返回结果" };
+  } catch {
+    return { ok: false, error: "页面脚本没有返回结果" };
+  }
+}
+
+async function replyCommentPage(
+  browsers: BrowserManager,
+  account: Account,
+  cfg: CommentPageConfig,
+  item: CommentItem,
+  body: string,
+  send: boolean,
+): Promise<ReplyFillResult> {
+  const itemRef = { itemId: item.itemId || "", itemTitle: item.itemTitle || "", content: item.content };
+  const targetUrl = cfg.pageUrl ? cfg.pageUrl(itemRef) : cfg.itemUrl && item.itemId ? cfg.itemUrl(item.itemId) : cfg.listUrl;
+  // 先导航到评论页再亮窗口：反过来会先把账号页带回到首页，把目标页顶掉（小红书必现）
+  await browsers.withAccountPage(account, undefined, async (wc) => {
+    if (!String(wc.getURL()).startsWith(targetUrl)) await wc.loadURL(targetUrl).catch(() => undefined);
+    await wait(cfg.waitMs || 3500);
+  });
+  await browsers.show(account, "reveal");
+  const path = targetUrl.replace(/^https?:\/\/[^/]+/, "").split("?")[0];
+  const locateScript = cfg.locate || cfg.extract || EXTRACT_SCRIPT;
+  let prepared = false;
+  const located = await browsers.withAccountPage(account, undefined, async (wc) => {
+    let seen = { index: -1, url: wc.getURL(), count: 0 };
+    // 平台页面渲染有快有慢（小红书要等通知流刷出来，抖音详情页评论按 tab 懒加载），轮询几次再判定找不到
+    for (let attempt = 0; attempt < 5; attempt++) {
+      // 账号窗口可能一直停在同一个评论页上，页面里的数据是旧的（新评论不出来），找不到就强制刷新一次
+      if (commentPageNeedsReload(attempt, wc.getURL(), path)) {
+        await wc.loadURL(targetUrl).catch(() => undefined);
+        await wait(cfg.prepare ? Math.max(cfg.waitMs || 0, 5000) : 2500);
+        prepared = false;
+      }
+      if (!prepared && cfg.prepare) {
+        const prep = await wc.executeJavaScript(cfg.prepare(itemRef), true).catch(() => "");
+        prepared = !String(prep || "").includes('"ok":false');
+        await wait(1500);
+      }
+      const parsed = parseExtracted(await wc.executeJavaScript(locateScript, true).catch(() => ""));
+      const list = parsed.items || [];
+      const target = item.content.slice(0, 40);
+      const found = list.findIndex((r) => (r.content || "").includes(target));
+      seen = { index: found, url: String(parsed.url || wc.getURL()), count: list.length };
+      if (found >= 0) return seen;
+      await wait(2500);
+    }
+    return seen;
+  });
+  if (located.index < 0) {
+    return {
+      ok: false,
+      error:
+        "页面里没定位到这条评论（当前页 " + located.url.replace(/^https?:\/\/[^/]+/, "") + "，抓到 " + located.count + " 条），可能已刷新或需要翻页",
+    };
+  }
+  const fill = cfg.fill || fillScript;
+  const result = (await browsers.withAccountPage(account, undefined, (wc) =>
+    wc.executeJavaScript(fill(located.index, body, send, cfg.replySel), true),
+  )) as string;
+  return parseFill(result);
+}
+
+async function replyDmPage(
+  browsers: BrowserManager,
+  account: Account,
+  cfg: DmPageConfig,
+  item: CommentItem,
+  body: string,
+  send: boolean,
+): Promise<ReplyFillResult> {
+  const openList = async () => {
+    await browsers.withAccountPage(account, undefined, async (wc) => {
+      await wc.loadURL(cfg.listUrl).catch(() => undefined);
+      await wait(cfg.waitMs || 5000);
+    });
+  };
+  await openList();
+  await browsers.show(account, "reveal");
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const step: { login?: boolean; result?: ReplyFillResult } = await browsers.withAccountPage(account, undefined, async (wc) => {
+      if (/\/(login|passport|sso)\b|login\./i.test(String(wc.getURL()))) return { login: true };
+      const parsed = parseExtracted(await wc.executeJavaScript(cfg.extract, true).catch(() => ""));
+      const list = (parsed.items || []).filter((r) => !isSystemDm(r.author || ""));
+      const index = list.findIndex((r) => (r.author || "").trim() === item.author);
+      if (index < 0) return {};
+      const raw = await wc
+        .executeJavaScript(dmFillScript(cfg, index, item.author, body, send), true)
+        .catch((e) => JSON.stringify({ ok: false, error: String(e) }));
+      return { result: parseFill(raw) };
+    });
+    if (step.login) return { ok: false, error: "跳到了登录页，这个账号可能掉线了" };
+    if (step.result) return step.result;
+    await wait(2000);
+    if (attempt === 1) await openList();
+  }
+  return { ok: false, error: "私信列表里没找到「" + item.author + "」这个会话，可能对方删了会话或列表有更新，重新抓取一次" };
+}
+
 export function registerLeads(deps: {
   getWindow: () => BrowserWindow | undefined;
   getData: () => { accounts: Account[] };
@@ -181,6 +376,8 @@ export function registerLeads(deps: {
       scanAt: file.scanAt,
       platforms: SCANNABLE,
       available: SCANNABLE.filter((p) => accounts.some((a) => a.platform === p && a.loginStatus === "logged_in")),
+      dmPlatforms: DM_SCANNABLE,
+      dmAvailable: DM_SCANNABLE.filter((p) => accounts.some((a) => a.platform === p && a.loginStatus === "logged_in")),
       // 同平台多号是常态，界面按账号筛选要靠这份清单
       accounts: accounts.map((a) => ({
         id: a.id,
@@ -203,14 +400,16 @@ export function registerLeads(deps: {
   ipcMain.handle("leads:probe", async (_e, raw: unknown) => {
     if (app.isPackaged) throw new Error("仅开发版可用");
     // 开发用：既支持传平台名（走内置评论页），也支持 { platform, url } 临时探任意页面
-    const input = (raw && typeof raw === "object" ? raw : { platform: raw }) as { platform?: Platform; url?: string; script?: string; waitMs?: number; visible?: boolean };
+    const input = (raw && typeof raw === "object" ? raw : { platform: raw }) as { platform?: Platform; accountId?: string; url?: string; script?: string; waitMs?: number; visible?: boolean };
     const platform = input.platform as Platform;
-    const cfg = COMMENT_PAGES[platform];
+    const cfg = COMMENT_PAGES[platform] || DM_PAGES[platform];
     const url = input.url || cfg?.listUrl;
     if (!url) return { ok: false, error: "这个平台还没接入评论页" };
     const browsers = deps.browsers();
     if (!browsers) return { ok: false, error: "浏览器还没就绪" };
-    const account = deps.getData().accounts.find((a) => a.platform === platform && a.loginStatus === "logged_in");
+    const account =
+      (input.accountId && deps.getData().accounts.find((a) => a.id === input.accountId)) ||
+      deps.getData().accounts.find((a) => a.platform === platform && a.loginStatus === "logged_in");
     if (!account) return { ok: false, error: "没有在线账号" };
     const run = async (wc: WebContents) => {
       await wc.loadURL(url).catch(() => undefined);
@@ -241,13 +440,15 @@ export function registerLeads(deps: {
     if (scanning) return { ok: false, error: "上一次抓取还没结束，稍等一下" };
     const browsers = deps.browsers();
     if (!browsers) return { ok: false, error: "浏览器还没就绪" };
-    // 老调用方传 Platform[]，新调用方传 { platforms, accountIds }
+    // 老调用方传 Platform[]，新调用方传 { platforms, accountIds, kind }
     const input = Array.isArray(raw)
       ? { platforms: raw as Platform[] }
-      : ((raw || {}) as { platforms?: Platform[]; accountIds?: string[] });
+      : ((raw || {}) as { platforms?: Platform[]; accountIds?: string[]; kind?: LeadKind });
+    const kind: LeadKind = input.kind === "dm" ? "dm" : "comment";
+    const scanList = kind === "dm" ? DM_SCANNABLE : SCANNABLE;
     const picked = Array.isArray(input.platforms) && input.platforms.length
-      ? input.platforms.filter((p) => SCANNABLE.includes(p))
-      : SCANNABLE;
+      ? input.platforms.filter((p) => scanList.includes(p))
+      : scanList;
     const onlyAccounts = Array.isArray(input.accountIds) && input.accountIds.length ? new Set(input.accountIds) : undefined;
     const accounts = deps.getData().accounts.filter(
       (a) => picked.includes(a.platform) && a.loginStatus === "logged_in" && (!onlyAccounts || onlyAccounts.has(a.id)),
@@ -261,20 +462,21 @@ export function registerLeads(deps: {
       summary.window = win;
       let list = file.comments;
       const incoming: CommentItem[] = [];
-      for (const account of accounts) {
-        const cfg = COMMENT_PAGES[account.platform];
-        if (!cfg) continue;
+      const sendProgress = (done: number, total: number, name: string) =>
+        deps.getWindow()?.webContents.send("leads:progress", { phase: "scan", done, total, author: name });
+      for (let i = 0; i < accounts.length; i += 1) {
+        const account = accounts[i];
+        const dmCfg = kind === "dm" ? DM_PAGES[account.platform] : undefined;
+        const commentCfg = kind === "comment" ? COMMENT_PAGES[account.platform] : undefined;
+        if (!dmCfg && !commentCfg) continue;
+        sendProgress(i, accounts.length, account.name || account.id);
         let found = 0;
         try {
-          const script = cfg.extract || EXTRACT_SCRIPT;
-          const json = await browsers.withHiddenPage(account, async (wc) => {
-            await wc.loadURL(cfg.listUrl).catch(() => undefined);
-            await wait(cfg.waitMs || 4000);
-            return (await wc.executeJavaScript(script, true).catch(() => "")) as string;
-          });
-          const parsed = typeof json === "string" && json
-            ? (JSON.parse(json) as { items?: RawItem[]; replyButtons?: number; url?: string })
-            : { items: [] };
+          const parsed: ExtractedResult = dmCfg
+            ? await extractList(browsers, account, dmCfg, file.settings.maxScanWorks)
+            : commentCfg && commentCfg.works && commentCfg.itemUrl && commentCfg.extract
+              ? await extractByWorks(browsers, account, commentCfg, file.settings.maxScanWorks)
+              : await extractList(browsers, account, commentCfg as CommentPageConfig, file.settings.maxScanWorks);
           const landed = String(parsed.url || "");
           if (/\/(login|passport|sso)\b|login\./i.test(landed)) {
             summary.platforms.push({
@@ -288,7 +490,7 @@ export function registerLeads(deps: {
             });
             continue;
           }
-          const items = toItems(account, parsed.items || []);
+          const items = toItems(account, parsed.items || [], Date.now(), kind);
           found = items.length;
           // 时效过滤：平台页面上的时间可能是一年前的，按设置的时间范围挡掉
           const filtered = applyScanWindow(items, win);
@@ -329,6 +531,7 @@ export function registerLeads(deps: {
       return { ok: true, summary };
     } finally {
       scanning = false;
+      deps.getWindow()?.webContents.send("leads:progress", { phase: "scan", done: 0, total: 0, finished: true });
     }
   });
 
@@ -343,8 +546,10 @@ export function registerLeads(deps: {
     if (!account) return { ok: false, error: "账号已被删除，无法回复" };
     const browsers = deps.browsers();
     if (!browsers) return { ok: false, error: "浏览器还没就绪" };
-    const cfg = COMMENT_PAGES[item.platform];
-    if (!cfg) return { ok: false, error: "这个平台还没接入" };
+    const isDm = itemKind(item) === "dm";
+    const dmCfg = isDm ? DM_PAGES[item.platform] : undefined;
+    const cfg = isDm ? undefined : COMMENT_PAGES[item.platform];
+    if (isDm ? !dmCfg : !cfg) return { ok: false, error: isDm ? "这个平台还没接入私信" : "这个平台还没接入" };
 
     const rule = firstRuleFor(file.settings.rules, item);
     const budget = file.budgets[account.id] && file.budgets[account.id].date === today()
@@ -368,48 +573,14 @@ export function registerLeads(deps: {
 
     const text = String(input.text || (rule ? renderReply(pickReply(rule, budget.replies), item) : "")).trim();
     if (!text) return { ok: false, error: "没有可发送的内容，先写一句或加一条规则" };
-    const clipped = cfg.replyMax ? Array.from(text).slice(0, cfg.replyMax).join("") : text;
+    const replyMax = isDm ? dmCfg?.replyMax : cfg?.replyMax;
+    const clipped = replyMax ? Array.from(text).slice(0, replyMax).join("") : text;
     const send = input.send === true && file.settings.autoSend;
 
-    // 先导航到评论页再亮窗口：反过来会先把账号页带回到首页，把目标页顶掉（小红书必现）
-    await browsers.withAccountPage(account, undefined, async (wc) => {
-      if (!String(wc.getURL()).startsWith(cfg.listUrl)) await wc.loadURL(cfg.listUrl).catch(() => undefined);
-      await wait(cfg.waitMs || 3500);
-    });
-    await browsers.show(account, "reveal");
     try {
-      const path = cfg.listUrl.replace(/^https?:\/\/[^/]+/, "");
-      const located = await browsers.withAccountPage(account, undefined, async (wc) => {
-        let seen = { index: -1, url: wc.getURL(), count: 0 };
-        // 平台页面渲染有快有慢（小红书要等通知流刷出来），轮询几次再判定找不到
-        for (let attempt = 0; attempt < 5; attempt++) {
-          if (!String(wc.getURL()).includes(path.split("?")[0])) {
-            await wc.loadURL(cfg.listUrl).catch(() => undefined);
-            await wait(2500);
-          }
-          const json = (await wc.executeJavaScript(cfg.extract || EXTRACT_SCRIPT, true).catch(() => "")) as string;
-          const parsed = typeof json === "string" && json ? (JSON.parse(json) as { items?: RawItem[]; url?: string }) : { items: [] };
-          const list = parsed.items || [];
-          const target = item.content.slice(0, 40);
-          const found = list.findIndex((r) => (r.content || "").includes(target));
-          seen = { index: found, url: String(parsed.url || wc.getURL()), count: list.length };
-          if (found >= 0) return seen;
-          await wait(2500);
-        }
-        return seen;
-      });
-      const index = located.index;
-      if (index < 0) {
-        return {
-          ok: false,
-          error:
-            "页面里没定位到这条评论（当前页 " + located.url.replace(/^https?:\/\/[^/]+/, "") + "，抓到 " + located.count + " 条），可能已刷新或需要翻页",
-        };
-      }
-      const result = (await browsers.withAccountPage(account, undefined, (wc) =>
-        wc.executeJavaScript(fillScript(index, clipped, send, cfg.replySel), true),
-      )) as string;
-      const parsed = JSON.parse(result || "{}") as { ok?: boolean; sent?: boolean; error?: string; sendButton?: string; verify?: string; status?: number; message?: string };
+      const parsed = isDm && dmCfg
+        ? await replyDmPage(browsers, account, dmCfg, item, clipped, send)
+        : await replyCommentPage(browsers, account, cfg as CommentPageConfig, item, clipped, send);
       if (!parsed.ok) return { ok: false, error: parsed.error || "填入失败" };
       const replied = parsed.sent === true;
       const rejected = !replied && !!parsed.message;
@@ -473,12 +644,15 @@ export function registerLeads(deps: {
     if (replying) return { ok: false, error: "上一批还在回复，等它跑完再开" };
     const file = await load();
     if (!file.settings.autoSend) return { ok: false, error: "批量回复会真的发出去，需要先打开「自动发送」" };
-    const input = Array.isArray(raw) ? { platforms: raw as Platform[] } : ((raw || {}) as { platforms?: Platform[]; ids?: string[] });
+    const input = Array.isArray(raw) ? { platforms: raw as Platform[] } : ((raw || {}) as { platforms?: Platform[]; ids?: string[]; kind?: LeadKind });
+    const kind: LeadKind = input.kind === "dm" ? "dm" : "comment";
     const only = Array.isArray(input.platforms) && input.platforms.length ? input.platforms : undefined;
     // 只发用户勾选的那几条，不做「全表扫一遍全发」
     const wanted = Array.isArray(input.ids) && input.ids.length ? new Set(input.ids) : undefined;
-    if (!wanted) return { ok: false, error: "没有勾选要回复的评论", total: 0 };
-    const queue = sortQueue(file.comments).filter((c) => c.status === "pending" && wanted.has(c.id) && (!only || only.includes(c.platform)));
+    if (!wanted) return { ok: false, error: kind === "dm" ? "没有勾选要回复的私信" : "没有勾选要回复的评论", total: 0 };
+    const queue = sortQueue(file.comments).filter(
+      (c) => c.status === "pending" && itemKind(c) === kind && wanted.has(c.id) && (!only || only.includes(c.platform)),
+    );
     const targets = queue.filter((c) => {
       const rule = firstRuleFor(file.settings.rules, c);
       return !!rule && !(rule.skipNegative && c.intent === "negative");
@@ -523,14 +697,6 @@ export function registerLeads(deps: {
     if (ignored) await save({ ...file, comments });
     deps.getWindow()?.webContents.send("leads:changed");
     return { ok: true, ignored };
-  });
-
-  ipcMain.handle("leads:clear", async (_e, status: unknown) => {
-    const file = await load();
-    const keep = typeof status === "string" ? file.comments.filter((c) => c.status !== status) : [];
-    await save({ ...file, comments: keep });
-    deps.getWindow()?.webContents.send("leads:changed");
-    return { removed: file.comments.length - keep.length };
   });
 }
 

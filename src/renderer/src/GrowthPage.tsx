@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, type RefObject } from "react";
+import type { LeaveGuard } from "./PublishComposer";
 import { Button, Result } from "antd";
 import { LockOutlined } from "@ant-design/icons";
 import type { AppData } from "../../shared/types";
@@ -46,11 +47,23 @@ function HotLocked({ kind, onActivate }: { kind: keyof typeof LOCKED; onActivate
   );
 }
 
-export function GrowthPage({ data, setData, onGoAccounts, onGoDrafts, onGoSettings }: { data: AppData; setData: (d: AppData) => void; onGoAccounts: () => void; onGoDrafts: (type: "image_text" | "video") => void; onGoSettings: () => void }) {
+interface GrowthPageProps {
+  data: AppData;
+  setData: (d: AppData) => void;
+  active: boolean;
+  guard: RefObject<LeaveGuard | undefined>;
+  onGoAccounts: () => void;
+  onGoDrafts: (type: "image_text" | "video") => void;
+  onGoSettings: () => void;
+}
+
+export function GrowthPage({ data, setData, active, guard, onGoAccounts, onGoDrafts, onGoSettings }: GrowthPageProps) {
   const [tab, setTabState] = useState<GrowthTab>(readTab);
+  const [seen, setSeen] = useState<GrowthTab[]>(() => [tab]);
   const hotOn = useFeature(FEATURE_HOT);
   const setTab = (t: GrowthTab) => {
     setTabState(t);
+    setSeen((list) => (list.includes(t) ? list : [...list, t]));
     try {
       localStorage.setItem(TAB_KEY, t);
     } catch {
@@ -70,26 +83,29 @@ export function GrowthPage({ data, setData, onGoAccounts, onGoDrafts, onGoSettin
         </button>
         <button type="button" role="tab" aria-selected={tab === "leads"} className={tab === "leads" ? "active" : ""} onClick={() => setTab("leads")}>
           <b>评论 · 私信</b>
-          <small>扫描各平台评论，按意向自动或批量回复</small>
+          <small>抓取评论和私信，按意向自动或批量回复</small>
         </button>
       </div>
       <div className="growth-body">
         <ErrorBoundary>
-          {tab === "hot" ? (
-            hotOn ? (
-              <HotPage data={data} setData={setData} onGoDrafts={onGoDrafts} />
-            ) : (
-              <HotLocked kind="hot" onActivate={onGoSettings} />
-            )
-          ) : tab === "pack" ? (
+          {seen.includes("hot") ? (
+            <div className="growth-pane" hidden={tab !== "hot"}>
+              {hotOn ? (
+                <HotPage data={data} setData={setData} active={active} guard={guard} onGoDrafts={onGoDrafts} />
+              ) : (
+                <HotLocked kind="hot" onActivate={onGoSettings} />
+              )}
+            </div>
+          ) : null}
+          {tab === "pack" ? (
             hotOn ? (
               <ContentPackPanel accounts={data.accounts} setData={setData} onDrafts={onGoDrafts} />
             ) : (
               <HotLocked kind="pack" onActivate={onGoSettings} />
             )
-          ) : (
+          ) : tab === "leads" ? (
             <LeadsPage accounts={data.accounts} onGoAccounts={onGoAccounts} />
-          )}
+          ) : null}
         </ErrorBoundary>
       </div>
     </div>

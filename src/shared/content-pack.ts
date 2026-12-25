@@ -129,11 +129,12 @@ function pickAccounts(platform: Platform, ref: string | undefined, accounts: Acc
   if (ref) {
     const want = ref.toLowerCase();
     const hit = own.find((a) => accountLabel(a).toLowerCase() === want || a.name.trim().toLowerCase() === want);
-    return hit ? { accounts: [hit] } : { accounts: [], problem: "找不到" + platformMap[platform].name + "账号「" + ref + "」" };
+    if (!hit) return { accounts: [], problem: "找不到" + platformMap[platform].name + "账号「" + ref + "」" };
+    return hit.loginStatus === "logged_in" ? { accounts: [hit] } : { accounts: [], problem: accountLabel(hit) + " 已掉线，请先重新登录" };
   }
   const online = own.filter((a) => a.loginStatus === "logged_in");
   if (online.length) return { accounts: online };
-  if (own[0]) return { accounts: [own[0]] };
+  if (own[0]) return { accounts: [], problem: platformMap[platform].name + "账号都已掉线，请先重新登录" };
   return { accounts: [], problem: "还没有添加" + platformMap[platform].name + "账号" };
 }
 

@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, Input, Popconfirm, Tag, message } from "antd";
 import { ApiOutlined, ClearOutlined } from "@ant-design/icons";
-import { HEALTH_LABEL, type MpHealthView } from "../../shared/mp-health";
+import { mpStatus, type MpHealthView, type MpStatus } from "../../shared/mp-health";
 import { ensureLicensed, handleQuota } from "./LicensePanel";
+
+const TAG_COLOR: Record<MpStatus["tone"], string> = { ok: "success", warn: "warning", bad: "error", none: "default" };
 
 const errText = (e: unknown) => String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
@@ -62,11 +64,12 @@ export function MpPanel() {
     reset();
     message.success("已清除，可以重新填写");
   };
+  const status = mpStatus(saved, health, Date.now());
   return (
     <div className="mp-panel">
       <div className="license-row">
         <span>状态</span>
-        {saved ? <Tag color={health?.state === "failed" ? "error" : health?.state === "offline" ? "warning" : "success"}>{health && health.state !== "unset" ? HEALTH_LABEL[health.state] : "已连接"} {saved}</Tag> : <Tag>未设置</Tag>}
+        {saved ? <Tag color={TAG_COLOR[status.tone]}>{checking ? "正在检测 " + saved : status.label}</Tag> : <Tag>未设置</Tag>}
         {saved && <Button size="small" icon={<ApiOutlined />} loading={checking} onClick={() => void check()}>检测接口</Button>}
         {saved && (
           <Popconfirm title="清除公众号设置？" description="AppID 和 AppSecret 都会从本机删除，之后可以重新填写。" okText="清除" cancelText="取消" onConfirm={() => void clear()}>

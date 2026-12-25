@@ -10,6 +10,7 @@ import { LicensePanel } from "./LicensePanel";
 import { AddonPanel } from "./AddonPanel";
 import { MpPanel } from "./MpPanel";
 import { AiSettings } from "./AiSettings";
+import { VoiceSettings } from "./VoiceSettings";
 import { IpPanel } from "./IpPanel";
 import { EnvPanel } from "./EnvPanel";
 import { AppearancePanel } from "./AppearancePanel";
@@ -381,6 +382,10 @@ export function SettingsPage({
             <AiSettings />
           </Section>
 
+          <Section title="配音" help="hot">
+            <VoiceSettings />
+          </Section>
+
           <Section title="评论与私信" help="leads">
             <LeadsAutoCard onGo={onGoLead} />
           </Section>
@@ -389,7 +394,7 @@ export function SettingsPage({
             <MpPanel />
           </Section>
 
-          <Section title="平台覆盖">
+          <Section title="平台覆盖" help="leads">
             <PlatformCoverage />
           </Section>
 

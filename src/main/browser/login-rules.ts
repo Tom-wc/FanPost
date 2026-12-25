@@ -21,7 +21,7 @@ const rules: Record<Platform, Rule> = {
     in: ({ host, s }) => host === "cp.kuaishou.com" && has(/发布作品/, s) && has(/内容管理|数据中心/, s),
   },
   xiaohongshu: {
-    cookies: ["galaxy_creator_session_id"],
+    cookies: ["web_session", "id_token"],
     out: ({ path }) => path.startsWith("/login"),
     in: ({ host, path, s }) => /^creator\.(xiaohongshu|rednote)\.com$/.test(host) && !path.startsWith("/login") && has(/发布笔记|笔记管理/, s),
   },

@@ -3,7 +3,8 @@ import { pathToFileURL } from "node:url";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { createReadStream, promises as fs } from "node:fs";
+import { Readable } from "node:stream";
 import { extractVideoCover } from "./video-cover";
 import { JsonStore } from "./store";
 import { BrowserManager } from "./browser-manager";
@@ -21,7 +22,7 @@ import { readBrowserLog, sealOldLog, writeBrowserLog } from "./log-bus";
 import { sealPlainFiles } from "./seal-files";
 import { PublishControl } from "./publish-control";
 import { runScheduled, takeSameType, type WaitReason } from "./publish-scheduler";
-import { SCHEDULE_CHECK_MS, dueDrafts, isScheduled, missedSchedules, scheduledAtOf, upcomingSchedules } from "../shared/schedule";
+import { SCHEDULE_CHECK_MS, dueDrafts, isScheduled, missedSchedules, scheduledAtOf } from "../shared/schedule";
 import { canRetryNow, classifyFailure, failureMessage, isRetryable, RETRY_DELAY_MS } from "../shared/failure";
 import {
   LOGIN_PATROL_ACCOUNT_GAP_MS,
@@ -48,8 +49,11 @@ import { dropTaskLog, effectiveGapMin, pruneLog, repairTodayLog } from "../share
 import { parseSource } from "../shared/copy-check";
 import { registerGrabIpc } from "./grab/ipc";
 import { registerAi } from "./ai";
+import { registerImageAi } from "./ai/image";
+import { registerGen } from "./gen/ipc";
 import { registerLeads } from "./leads";
 import { registerHot } from "./hot";
+import { registerMiaobi } from "./miaobi";
 import { lookupIp } from "./public-ip";
 import { checkMpHealth } from "./grab/wechat";
 import { FP_SCHEME, pathFromSrc } from "../shared/mp-html";
@@ -201,10 +205,44 @@ function scheduleMpHealth(delay: number) {
   }, delay);
 }
 const IMAGE_FILE = /\.(jpe?g|png|webp|gif)$/i;
+const VIDEO_FILE = /\.(mp4|m4v|mov|webm|mkv)$/i;
+const MAX_PREVIEW_BYTES = 512 * 1024 * 1024;
+const VIDEO_TYPES: Record<string, string> = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm", mkv: "video/x-matroska" };
+
+/** 视频要能拖进度，必须按 Range 分片返回；整段塞进内存既慢又占 */
+function videoResponse(file: string, size: number, range: string | null) {
+  const type = VIDEO_TYPES[path.extname(file).slice(1).toLowerCase()] || "video/mp4";
+  const match = /^bytes=(\d*)-(\d*)$/.exec((range || "").trim());
+  if (!match) {
+    return new Response(Readable.toWeb(createReadStream(file)) as ReadableStream, {
+      status: 200,
+      headers: { "Content-Type": type, "Content-Length": String(size), "Accept-Ranges": "bytes" },
+    });
+  }
+  const start = match[1] ? Number(match[1]) : 0;
+  const end = match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+  if (!(start >= 0 && start <= end)) return new Response("", { status: 416 });
+  return new Response(Readable.toWeb(createReadStream(file, { start, end })) as ReadableStream, {
+    status: 206,
+    headers: {
+      "Content-Type": type,
+      "Content-Length": String(end - start + 1),
+      "Content-Range": "bytes " + start + "-" + end + "/" + size,
+      "Accept-Ranges": "bytes",
+    },
+  });
+}
+
 function registerImageProtocol() {
   protocol.handle(FP_SCHEME, async (req) => {
     const raw = pathFromSrc(req.url);
-    if (!raw || !path.isAbsolute(raw) || !IMAGE_FILE.test(raw)) return new Response("", { status: 404 });
+    if (!raw || !path.isAbsolute(raw)) return new Response("", { status: 404 });
+    if (VIDEO_FILE.test(raw)) {
+      const stat = await fs.stat(raw).catch(() => undefined);
+      if (!stat?.isFile() || stat.size > MAX_PREVIEW_BYTES) return new Response("", { status: 404 });
+      return videoResponse(raw, stat.size, req.headers.get("range"));
+    }
+    if (!IMAGE_FILE.test(raw)) return new Response("", { status: 404 });
     const stat = await fs.stat(raw).catch(() => undefined);
     if (!stat?.isFile() || stat.size > MAX_THUMB_BYTES) return new Response("", { status: 404 });
     return net.fetch(pathToFileURL(raw).href);
@@ -559,6 +597,14 @@ function ipc() {
   if (!app.isPackaged) ipcMain.handle("dev:log", (_e, n: unknown) => readBrowserLog(typeof n === "number" ? n : 200));
   ipcMain.handle("net:ip", (_e, force: unknown) => lookupIp(force === true));
   registerAi(() => win ?? undefined);
+  registerImageAi();
+  registerMiaobi({
+    win: () => win,
+    assertLicensed: () => {
+      if (license.current().tier === "none") throw new Error(QUOTA_ERROR + "还没有激活授权。激活卡密后才能使用全部功能（添加账号、一键填写和发布、公众号、采集导入）。");
+    },
+  });
+  registerGen(assertFeature);
   registerHot({
     getAccounts: () => store.get().accounts,
     browsers: () => browsers ?? undefined,
@@ -986,10 +1032,6 @@ function ipc() {
         delete draft.scheduleQueuedAt;
       }
     });
-  });
-  ipcMain.handle("publish:upcoming", () => {
-    const data = store.get();
-    return { upcoming: upcomingSchedules(data.drafts, data.tasks, Date.now()).map((d) => ({ id: d.id, title: d.title, type: d.type, scheduledAt: d.scheduledAt! })) };
   });
   ipcMain.handle("publish:missed", () => {
     const data = store.get();

@@ -9,6 +9,7 @@ import {
   VideoCameraOutlined,
 } from "@ant-design/icons";
 import type { ContentType } from "../../shared/types";
+import { localSrc } from "../../shared/mp-html";
 
 const IMAGE_EXT = /\.(jpe?g|png|webp)$/i;
 const VIDEO_EXT = /\.(mp4|mov|mkv|webm)$/i;
@@ -90,12 +91,14 @@ export function MediaPicker({
         <Image.PreviewGroup>
           <div className="media-grid">
             {media.map((p, i) => (
-              <div className="media-item" key={p}>
+              <div className={isVideo ? "media-item media-item-video" : "media-item"} key={p}>
                 {isVideo ? (
-                  <div className="media-video">
-                    <VideoCameraOutlined />
-                    <span>{fileName(p)}</span>
-                  </div>
+                  <>
+                    <video className="media-video-el" src={localSrc(p) + "#t=0.1"} preload="metadata" controls muted playsInline />
+                    <span className="media-video-name">
+                      <VideoCameraOutlined /> {fileName(p)}
+                    </span>
+                  </>
                 ) : thumbs[p] ? (
                   <Image src={thumbs[p]} alt={fileName(p)} />
                 ) : (

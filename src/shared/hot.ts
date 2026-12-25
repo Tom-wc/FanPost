@@ -290,21 +290,66 @@ export function slideshowArgs(images: string[], output: string, opts: { width: n
   return args;
 }
 
-const POINT_MAX = 42;
+const POINT_MAX = 80;
+const CLAUSE_END = /[，,、；;]/u;
 const POINTS_MAX = 5;
 
+export interface PointSection {
+  head: string;
+  full: string;
+}
+
 export function splitPoints(body: string): string[] {
-  const out: string[] = [];
-  const lines = body
-    .split(/\n+|(?=\s*\d+[.、)）]\s*)/u)
-    .map((l) => l.replace(/^[\s\-*#>·•]+/u, "").replace(/^\d+[.、)）]\s*/u, "").replace(/^[①-⑩]\s*/u, "").replace(/^(结论前置|结论|先说结论|总结|划重点|重点|注意)[：:]\s*/u, "").trim())
-    .filter((l) => Array.from(l).length >= 6);
-  for (const line of lines) {
-    const head = line.split(/(?<=[。！？!?；;：:])/u)[0].trim();
-    const pick = Array.from(head).length >= 6 ? head : line;
-    const chars = Array.from(pick);
-    const text = (chars.length > POINT_MAX ? chars.slice(0, POINT_MAX - 1).join("") + "…" : pick).replace(/[。；;：:]$/u, "");
-    if (text && !out.includes(text)) out.push(text);
+  return pointSections(body).map((p) => p.head);
+}
+
+const KEYCAP = /(\d)️?⃣\s*/gu;
+const EMOJI = /\p{Extended_Pictographic}️?/gu;
+const LIST_ITEM = /^\s*(?:\d+[.、)）]|[①-⑩]|[-*·•]\s)/u;
+const DANGLING = /(是|说|就是|在于|如下|发现|觉得|想到|做法|方法|原因|步骤)[：:]$/u;
+const MIN_POINT = 6;
+
+export function cardText(text: string): string {
+  return text.replace(KEYCAP, "$1").replace(EMOJI, "").replace(/️/gu, "").replace(/\s{2,}/gu, " ").trim();
+}
+
+const cleanLine = (l: string) =>
+  l.replace(/^[\s\-*#>·•]+/u, "").replace(/^\d+[.、)）]\s*/u, "").replace(/^[①-⑩]\s*/u, "").replace(/^(结论前置|结论|先说结论|总结|划重点|重点|注意)[：:]\s*/u, "").trim();
+
+function listBlocks(raw: string[]): string[] {
+  const items = raw.filter((l) => LIST_ITEM.test(l));
+  if (items.length < 2) return raw;
+  const blocks: string[] = [];
+  for (const l of raw) {
+    if (LIST_ITEM.test(l)) blocks.push(l);
+    else if (blocks.length) blocks[blocks.length - 1] += "\n" + l;
+  }
+  return blocks;
+}
+
+function pointHead(block: string): string {
+  const line = block.split("\n")[0];
+  const first = line.split(/(?<=[。！？!?；;：:])/u)[0].trim();
+  const pick = Array.from(first).length < MIN_POINT || DANGLING.test(first) ? line : first;
+  return clipPoint(Array.from(cardText(pick))).replace(/[。；;：:，,、]$/u, "");
+}
+
+function clipPoint(chars: string[]): string {
+  if (chars.length <= POINT_MAX) return chars.join("");
+  const head = chars.slice(0, POINT_MAX + 1);
+  const cut = head.map((c, i) => (CLAUSE_END.test(c) ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+  return cut > 0 ? head.slice(0, cut).join("") : chars.slice(0, POINT_MAX - 1).join("") + "…";
+}
+
+export function pointSections(body: string): PointSection[] {
+  const out: PointSection[] = [];
+  const raw = body.replace(KEYCAP, "$1. ").split(/\n+|(?=\s*\d+[.、)）]\s*)/u).map((l) => l.trim()).filter(Boolean);
+  const blocks = listBlocks(raw)
+    .map((b) => b.split("\n").map(cleanLine).filter(Boolean).join("\n"))
+    .filter((b) => Array.from(b.split("\n")[0]).length >= MIN_POINT);
+  for (const block of blocks) {
+    const head = pointHead(block);
+    if (head && !out.some((p) => p.head === head)) out.push({ head, full: cardText(block.replace(/\n/gu, "")) });
     if (out.length >= POINTS_MAX) break;
   }
   return out;

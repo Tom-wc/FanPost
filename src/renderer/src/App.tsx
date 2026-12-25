@@ -92,8 +92,12 @@ function Main({ themeId, setThemeId }: { themeId: ThemeId; setThemeId: (id: Them
     [overlays, setOverlays] = useState<string[]>([]),
     [dataReady, setDataReady] = useState(false),
     host = useRef<HTMLDivElement>(null),
-    guard = useRef<LeaveGuard | undefined>(undefined);
+    guard = useRef<LeaveGuard | undefined>(undefined),
+    [growthSeen, setGrowthSeen] = useState(false);
   const leave = useLeaveConfirm(guard);
+  useEffect(() => {
+    if (page === "growth") setGrowthSeen(true);
+  }, [page]);
   const pending = useRef<Account | undefined>(undefined);
   const license = useLicenseView();
   const go = async (next: Page) => {
@@ -324,7 +328,12 @@ function Main({ themeId, setThemeId }: { themeId: ThemeId; setThemeId: (id: Them
           </div>
         </header>
         <NoticeBar />
-        <div className="stage-body" key={page}>
+        {growthSeen || page === "growth" ? (
+          <div className="stage-body" hidden={page !== "growth"}>
+            <GrowthPage data={data} setData={setData} active={page === "growth"} guard={guard} onGoAccounts={() => void go("accounts")} onGoDrafts={(t) => void goDrafts(t)} onGoSettings={() => void go("settings")} />
+          </div>
+        ) : null}
+        <div className="stage-body" key={page} hidden={page === "growth"}>
           {page === "accounts" ? (
             <div className={"accounts" + (active && activeAccount ? " is-browsing" : "")}>
               {active && activeAccount ? (
@@ -389,9 +398,7 @@ function Main({ themeId, setThemeId }: { themeId: ThemeId; setThemeId: (id: Them
             <ErrorBoundary>
               <MpPage data={data} setData={setData} guard={guard} confirmLeave={leave.confirm} />
             </ErrorBoundary>
-          ) : page === "growth" ? (
-            <GrowthPage data={data} setData={setData} onGoAccounts={() => void go("accounts")} onGoDrafts={(t) => void goDrafts(t)} onGoSettings={() => void go("settings")} />
-          ) : page === "settings" ? (
+          ) : page === "growth" ? null : page === "settings" ? (
             <SettingsPage data={data} setData={setData} guard={guard} onGoLead={() => void go("growth")} envEntry={envEntry} themeId={themeId} setThemeId={setThemeId} />
           ) : page === "about" ? (
             <AboutPage />

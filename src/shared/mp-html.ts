@@ -8,7 +8,7 @@ export const localSrc = (filePath: string) => PREFIX + encodeURIComponent(filePa
 export function pathFromSrc(src: string) {
   if (!src.startsWith(PREFIX)) return "";
   try {
-    return decodeURIComponent(src.slice(PREFIX.length).replace(/\/$/, ""));
+    return decodeURIComponent(src.slice(PREFIX.length).replace(/#.*$/, "").replace(/\/$/, ""));
   } catch {
     return "";
   }

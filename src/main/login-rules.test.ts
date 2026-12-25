@@ -70,6 +70,12 @@ test("every platform declares at least one login cookie", () => {
   for (const [p] of loggedIn) assert.ok(loginCookieNames(p).length > 0, p);
 });
 
+test("xiaohongshu login cookie matches the creator session cookie actually issued by the site", () => {
+  const names = loginCookieNames("xiaohongshu");
+  assert.ok(names.includes("web_session"), "web_session");
+  assert.ok(names.includes("id_token"), "id_token");
+});
+
 const run = (steps: Array<[PageVerdict, boolean, number]>) => {
   let state = {};
   for (const [verdict, cookie, at] of steps) {

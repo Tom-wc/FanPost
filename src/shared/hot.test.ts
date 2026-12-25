@@ -105,9 +105,42 @@ test("splits body into short card points", async () => {
   const body = "结论前置：选工具要算全成本。1.先算全成本：识别、查验都算进去。2.看计费颗粒度，按张还是按次。\n\n3️⃣ 重要信息交叉验证。价格政策要核对。\n短\n- 隐私别随手发，身份证、住址不要直接丢进去";
   const points = splitPoints(body);
   assert.ok(points.length >= 4 && points.length <= 5, String(points.length));
-  assert.ok(points.every((p) => Array.from(p).length <= 42));
+  assert.ok(points.every((p) => Array.from(p).length <= 80));
   assert.ok(points.includes("先算全成本"));
   assert.ok(!points.some((p) => p === "短"));
+});
+
+test("a long point keeps the whole sentence instead of cutting it with an ellipsis", async () => {
+  const { splitPoints } = await import("./hot.ts");
+  const long = "到期日比利率数字更值得记，提前把每一笔存单的到期时间写下来，到期前一周对比几家银行的新利率，再决定是续存、转大额存单还是挪去国债，别让钱在活期里白躺";
+  const points = splitPoints("开头。\n1. " + long + "。\n2. 先留够随时要用的钱，再决定定存多久。");
+  assert.equal(points[0], long);
+  assert.ok(points.every((p) => !p.endsWith("…")));
+});
+
+test("a point longer than the card limit stops at a comma, not mid-word", async () => {
+  const { splitPoints } = await import("./hot.ts");
+  const clause = "提前把每一笔存单的到期时间写下来";
+  const points = splitPoints("开头。\n1. " + Array(8).fill(clause).join("，") + "。\n2. 第二条要点内容足够长。");
+  assert.ok(Array.from(points[0]).length <= 80);
+  assert.ok(points[0].endsWith(clause));
+  assert.ok(!points[0].endsWith("…"));
+});
+
+test("card points use numbered items only and never stop mid-sentence", async () => {
+  const { splitPoints } = await import("./hot.ts");
+  const body = "最近刷到这个话题，说实话，我第一反应是：离我好远。\n\n但它提醒了我一件事。\n\n1️⃣ 每月1号，做一张“固定支出表”\n房租、水电先列清楚。\n\n2️⃣ 购物前写两张清单\n想买的和必须买的分开。\n\n3️⃣ 我的做法是：每周日花十分钟对账，看钱花到哪了。";
+  const points = splitPoints(body);
+  assert.deepEqual(points.slice(0, 2), ["每月1号，做一张“固定支出表”", "购物前写两张清单"]);
+  assert.equal(points.length, 3);
+  assert.match(points[2], /每周日花十分钟对账/);
+  assert.ok(points.every((p) => !/[⃣️]/u.test(p)));
+});
+
+test("card text drops emoji the card font cannot draw", async () => {
+  const { cardText } = await import("./hot.ts");
+  assert.equal(cardText("早起✨真的有用🔥"), "早起真的有用");
+  assert.equal(cardText("第1步"), "第1步");
 });
 
 test("slideshow args chain fades with correct offsets and duration", async () => {

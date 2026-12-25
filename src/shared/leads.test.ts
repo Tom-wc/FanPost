@@ -4,6 +4,7 @@ import {
   applyScanWindow,
   classifyIntent,
   commentKey,
+  commentPageNeedsReload,
   firstRuleFor,
   groupByAccount,
   isStale,
@@ -362,6 +363,54 @@ test("入库的旧评论能被标成超期，但时间未知的不乱标", () =>
   assert.equal(windowCutoff("all", NOW), undefined);
 });
 
+test("私信也按时间窗口过滤，2025 年的旧会话不再收进来", () => {
+  const rows = [
+    item({ id: "dm-new", kind: "dm", postedAt: NOW - 2 * 3600000, createdAt: NOW }),
+    item({ id: "dm-old", kind: "dm", postedAt: parseCommentTime("2025年11月16日", NOW), createdAt: NOW }),
+    item({ id: "dm-unknown", kind: "dm", timeUnknown: true, createdAt: NOW }),
+  ];
+  const r = applyScanWindow(rows, "3d", NOW);
+  assert.deepEqual(r.kept.map((x) => x.id), ["dm-new", "dm-unknown"]);
+  assert.equal(r.skipped, 1);
+  assert.equal(r.unknown, 1);
+  assert.equal(r.unfiltered, false);
+});
+
+test("私信整页都没时间时保守收下不过滤", () => {
+  const rows = [item({ id: "d1", kind: "dm", timeUnknown: true }), item({ id: "d2", kind: "dm", timeUnknown: true })];
+  const r = applyScanWindow(rows, "3d", NOW);
+  assert.equal(r.unfiltered, true);
+  assert.equal(r.kept.length, 2);
+});
+
+test("「只抓最新一条」不把私信会话裁成只剩一条，仍按三天线过滤", () => {
+  const rows = [
+    item({ id: "d1", kind: "dm", postedAt: NOW - 3600000, createdAt: NOW }),
+    item({ id: "d2", kind: "dm", postedAt: NOW - 2 * DAY, createdAt: NOW }),
+    item({ id: "d3", kind: "dm", postedAt: NOW - 10 * DAY, createdAt: NOW }),
+  ];
+  const r = applyScanWindow(rows, "latest", NOW);
+  assert.deepEqual(r.kept.map((x) => x.id), ["d1", "d2"]);
+  assert.equal(r.skipped, 1);
+});
+
+test("入库的旧私信也会被标成超期", () => {
+  const old = item({ kind: "dm", postedAt: NOW - 10 * DAY });
+  const fresh = item({ kind: "dm", postedAt: NOW - 3600000 });
+  assert.equal(isStale(old, "3d", NOW), true);
+  assert.equal(isStale(fresh, "3d", NOW), false);
+  assert.equal(isStale(old, "all", NOW), false);
+});
+
+test("微博「2014-4-29来自 微博树洞」这类带来源后缀的时间也能认出来", () => {
+  const t = parseCommentTime("2014-4-29来自 微博树洞", NOW) as number;
+  assert.equal(new Date(t).getFullYear(), 2014);
+  const t2 = parseCommentTime("2026-10-23 10:33 来自 iPhone", NOW) as number;
+  assert.equal(new Date(t2).getMonth(), 9);
+  assert.equal(new Date(t2).getDate(), 23);
+  assert.equal(parseCommentTime("来自 微博树洞", NOW), undefined);
+});
+
 test("时间窗口设置能存能读，乱写的值回落成 3 天", () => {
   assert.equal(normalizeLeadsSettings({ scanWindow: "7d" }).scanWindow, "7d");
   assert.equal(normalizeLeadsSettings({ scanWindow: "latest" }).scanWindow, "latest");
@@ -398,4 +447,60 @@ test("换号间隔的老配置读出来是默认 60 秒，乱写的值被夹到 
   assert.equal(normalizeLeadsSettings({ switchAccountGapSec: 180 }).switchAccountGapSec, 180);
   assert.equal(normalizeLeadsSettings({ switchAccountGapSec: -30 }).switchAccountGapSec, 0);
   assert.equal(normalizeLeadsSettings({ switchAccountGapSec: 9999 }).switchAccountGapSec, 600);
+});
+
+test("评论页停在同一个地址上时，第一次直接用、找不到再刷新", () => {
+  const path = "/platform/interaction/comment";
+  const same = "https://channels.weixin.qq.com" + path;
+  assert.equal(commentPageNeedsReload(0, same, path), false);
+  assert.equal(commentPageNeedsReload(1, same, path), true);
+  assert.equal(commentPageNeedsReload(0, "https://channels.weixin.qq.com/platform/home", path), true);
+});
+
+test("评论规则只匹配评论，私信规则只匹配私信，老规则按评论走", () => {
+  const c = item({ kind: undefined });
+  const d = item({ kind: "dm" });
+  assert.equal(matchRule(rule(), c), true);
+  assert.equal(matchRule(rule(), d), false);
+  assert.equal(matchRule(rule({ kind: "comment" }), c), true);
+  assert.equal(matchRule(rule({ kind: "dm" }), d), true);
+  assert.equal(matchRule(rule({ kind: "dm" }), c), false);
+  assert.equal(matchRule(rule({ kind: "dm", mode: "always", keywords: [] }), d), true);
+});
+
+test("规则的类型读出来默认是评论，写成 dm 才保留", () => {
+  const parsed = normalizeLeadsSettings({
+    rules: [
+      { replies: ["a"], kind: "dm" },
+      { replies: ["b"], kind: "comment" },
+      { replies: ["c"] },
+      { replies: ["d"], kind: "乱写" },
+    ],
+  });
+  assert.deepEqual(parsed.rules.map((r) => r.kind), ["dm", "comment", "comment", "comment"]);
+});
+
+test("私信会话来了新消息，已回复的会重新变回待回复", () => {
+  const old = item({ id: "zhihu:a1:d1", kind: "dm", content: "在吗", status: "replied", replyText: "在的", repliedAt: 9 });
+  const same = { ...old, status: "pending" as const, replyText: undefined, repliedAt: undefined };
+  const keep = mergeComments([old], [same]);
+  assert.equal(keep.list[0].status, "replied");
+  assert.equal(keep.list[0].replyText, "在的");
+
+  const fresh = { ...same, content: "想问问价格", intent: "ask" as const };
+  const reset = mergeComments([old], [fresh]);
+  assert.equal(reset.list[0].status, "pending");
+  assert.equal(reset.list[0].replyText, undefined);
+  assert.equal(reset.list[0].repliedAt, undefined);
+  assert.equal(reset.list[0].content, "想问问价格");
+  assert.equal(reset.list[0].kind, "dm");
+  assert.equal(reset.added, 0);
+});
+
+test("评论内容变了不会把已回复重置成待回复", () => {
+  const old = item({ status: "replied", replyText: "已回", repliedAt: 9 });
+  const changed = item({ content: "改过的文本", intent: "other" });
+  const merged = mergeComments([old], [changed]);
+  assert.equal(merged.list[0].status, "replied");
+  assert.equal(merged.list[0].replyText, "已回");
 });

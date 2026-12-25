@@ -20,22 +20,14 @@ contextBridge.exposeInMainWorld("fanpost", {
   getLicense: () => ipcRenderer.invoke("license:get"),
   getSafetyRules: () => ipcRenderer.invoke("safety:rules"),
   grabUrl: (url: string) => ipcRenderer.invoke("grab:url", url),
-  extractMpStyle: (input: { url?: string; html?: string }) => ipcRenderer.invoke("mp:extract-style", input),
   extractMpTemplate: (input: { url?: string; html?: string; site?: string; id?: string }) => ipcRenderer.invoke("mp:extract-template", input),
   openMpSite: (site: string) => ipcRenderer.invoke("mp:open-site", site),
-  grabAlbum: (url: string, filter: { keyword?: string; since?: string }) => ipcRenderer.invoke("grab:album", url, filter),
-  grabBatch: (list: unknown[]) => ipcRenderer.invoke("grab:batch", list),
   importDoc: () => ipcRenderer.invoke("grab:doc"),
   importNotes: (kind: "sheet" | "folder") => ipcRenderer.invoke("note:import", kind),
   scanPack: () => ipcRenderer.invoke("pack:scan"),
   openPackMedia: (file: string) => ipcRenderer.invoke("pack:open-media", file),
   commitPack: (picks: Array<{ id: string; accountIds: string[] }>) => ipcRenderer.invoke("pack:commit", picks),
   saveNoteTemplate: () => ipcRenderer.invoke("note:template"),
-  onGrabProgress: (callback: (p: { done: number; total: number; title?: string }) => void) => {
-    const listener = (_e: unknown, p: { done: number; total: number; title?: string }) => callback(p);
-    ipcRenderer.on("grab:progress", listener);
-    return () => ipcRenderer.removeListener("grab:progress", listener);
-  },
   getMp: () => ipcRenderer.invoke("mp:get"),
   checkMp: () => ipcRenderer.invoke("mp:health"),
   onMpHealth: (callback: (h: unknown) => void) => {
@@ -47,6 +39,16 @@ contextBridge.exposeInMainWorld("fanpost", {
   clearMp: () => ipcRenderer.invoke("mp:clear"),
   mpDraft: (id: string | undefined, a: unknown) => ipcRenderer.invoke("mp:draft", id, a),
   mpStore: (id: string | undefined, a: unknown) => ipcRenderer.invoke("mp:store", id, a),
+  miaobiStyles: () => ipcRenderer.invoke("miaobi:styles"),
+  miaobiSaveStyles: (styles: unknown) => ipcRenderer.invoke("miaobi:save-styles", styles),
+  miaobiGrab: (url: string) => ipcRenderer.invoke("miaobi:grab", url),
+  miaobiRun: (input: unknown) => ipcRenderer.invoke("miaobi:run", input),
+  miaobiCancel: (requestId: string) => ipcRenderer.invoke("miaobi:cancel", requestId),
+  onMiaobiDelta: (callback: (p: { requestId: string; delta: string }) => void) => {
+    const listener = (_e: unknown, p: { requestId: string; delta: string }) => callback(p);
+    ipcRenderer.on("miaobi:delta", listener);
+    return () => ipcRenderer.removeListener("miaobi:delta", listener);
+  },
   mpRemove: (id: string) => ipcRenderer.invoke("mp:remove", id),
   mpImport: (kind: "url" | "doc", arg?: string) => ipcRenderer.invoke("mp:import", kind, arg),
   getIp: (force?: boolean) => ipcRenderer.invoke("net:ip", force === true),
@@ -125,7 +127,6 @@ contextBridge.exposeInMainWorld("fanpost", {
     ipcRenderer.invoke("publish:create", d),
   autoPublish: (draftId: string) => ipcRenderer.invoke("publish:auto", draftId),
   setPublishSchedule: (draftId: string, at: string | null) => ipcRenderer.invoke("publish:schedule", draftId, at),
-  getUpcomingSchedules: () => ipcRenderer.invoke("publish:upcoming"),
   getMissedSchedules: () => ipcRenderer.invoke("publish:missed"),
   runScheduledNow: (draftId: string) => ipcRenderer.invoke("publish:run-now", draftId),
   retryFailedTasks: (draftId: string) => ipcRenderer.invoke("publish:retry-failed", draftId),
@@ -179,6 +180,14 @@ contextBridge.exposeInMainWorld("fanpost", {
   probeAi: (draft: unknown) => ipcRenderer.invoke("ai:probe", draft),
   listAiModels: (input: unknown) => ipcRenderer.invoke("ai:models", input),
   runAi: (input: unknown) => ipcRenderer.invoke("ai:run", input),
+  getImageConfig: () => ipcRenderer.invoke("ai:image-config"),
+  saveImageConfig: (config: unknown) => ipcRenderer.invoke("ai:image-save", config),
+  testImage: (id: string) => ipcRenderer.invoke("ai:image-test", id),
+  probeImage: (draft: unknown) => ipcRenderer.invoke("ai:image-probe", draft),
+  listImageModels: (input: unknown) => ipcRenderer.invoke("ai:image-models", input),
+  generateImageBatch: (input: unknown) => ipcRenderer.invoke("ai:image-generate-batch", input),
+  saveImageFile: (input: unknown) => ipcRenderer.invoke("ai:image-save-file", input),
+  exportImage: (input: unknown) => ipcRenderer.invoke("ai:image-export", input),
   hotList: (input: unknown) => ipcRenderer.invoke("hot:list", input),
   hotProfiles: () => ipcRenderer.invoke("hot:profiles"),
   hotSaveProfile: (profile: unknown) => ipcRenderer.invoke("hot:save-profile", profile),
@@ -201,6 +210,13 @@ contextBridge.exposeInMainWorld("fanpost", {
     return () => ipcRenderer.removeListener("ai:done", listener);
   },
   getLeads: () => ipcRenderer.invoke("leads:get"),
+  genStockKeys: () => ipcRenderer.invoke("gen:stockKeys"),
+  genStockSave: (input: unknown) => ipcRenderer.invoke("gen:stockSave", input),
+  genStockTest: () => ipcRenderer.invoke("gen:stockTest"),
+  genStockSignup: (source: "pexels" | "pixabay") => ipcRenderer.invoke("gen:stockSignup", source),
+  genVoiceConfig: () => ipcRenderer.invoke("gen:voiceConfig"),
+  genVoiceSave: (input: unknown) => ipcRenderer.invoke("gen:voiceSave", input),
+  genVoiceTest: (input: unknown) => ipcRenderer.invoke("gen:voiceTest", input),
   saveLeadsSettings: (settings: unknown) => ipcRenderer.invoke("leads:save-settings", settings),
   scanLeads: (platforms: unknown) => ipcRenderer.invoke("leads:scan", platforms),
   probeLeads: (input: unknown) => ipcRenderer.invoke("leads:probe", input),
@@ -208,14 +224,13 @@ contextBridge.exposeInMainWorld("fanpost", {
   replyAllLeads: (platforms: unknown) => ipcRenderer.invoke("leads:reply-all", platforms),
   ignoreLead: (id: string) => ipcRenderer.invoke("leads:ignore", id),
   ignoreLeads: (ids: string[]) => ipcRenderer.invoke("leads:ignore", ids),
-  clearLeads: (status: unknown) => ipcRenderer.invoke("leads:clear", status),
   onLeadsChanged: (callback: () => void) => {
     const listener = () => callback();
     ipcRenderer.on("leads:changed", listener);
     return () => ipcRenderer.removeListener("leads:changed", listener);
   },
-  onLeadsProgress: (callback: (p: { done: number; total: number; platform?: string; author?: string; finished?: boolean }) => void) => {
-    const listener = (_e: unknown, p: { done: number; total: number; platform?: string; author?: string; finished?: boolean }) => callback(p);
+  onLeadsProgress: (callback: (p: { done: number; total: number; phase?: "scan" | "reply"; platform?: string; author?: string; finished?: boolean }) => void) => {
+    const listener = (_e: unknown, p: { done: number; total: number; phase?: "scan" | "reply"; platform?: string; author?: string; finished?: boolean }) => callback(p);
     ipcRenderer.on("leads:progress", listener);
     return () => ipcRenderer.removeListener("leads:progress", listener);
   }
