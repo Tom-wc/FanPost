@@ -95,6 +95,28 @@ export function settleStep(prev: Settle, page: PageVerdict, hasCookie: boolean, 
 
 export const settleTimeout = (state: Settle, hasCookie: boolean) => (state.last ? state.last === "in" : hasCookie);
 
+const NAME_PAGES: Record<Platform, (host: string, path: string) => boolean> = {
+  douyin: (host, path) => host === "creator.douyin.com" && path.startsWith("/creator-micro/home"),
+  kuaishou: (host) => host === "cp.kuaishou.com",
+  xiaohongshu: (host, path) => /^creator\.(xiaohongshu|rednote)\.com$/.test(host) && !path.startsWith("/login"),
+  toutiao: (host, path) => host === "mp.toutiao.com" && !path.startsWith("/auth/"),
+  weixin: (host, path) => host === "channels.weixin.qq.com" && !path.startsWith("/login"),
+  bilibili: (host) => host === "member.bilibili.com",
+  qqmedia: (host, path) => host === "om.qq.com" && path.startsWith("/main"),
+  zhihu: (host, path) => host === "www.zhihu.com" && path === "/",
+  baijiahao: (host, path) => host === "baijiahao.baidu.com" && (path === "/" || path.startsWith("/builder/rc")),
+  weibo: (host) => host === "weibo.com" || host === "www.weibo.com",
+};
+
+export function isNamePage(platform: Platform, url: string): boolean {
+  try {
+    const u = new URL(url);
+    return NAME_PAGES[platform](u.hostname, u.pathname);
+  } catch {
+    return false;
+  }
+}
+
 const PLACEHOLDER_NAMES = /^(微博账号|快手账号|抖音账号|小红书账号|视频号|头条号|百家号|企鹅号|哔哩哔哩|知乎|账号|用户名|昵称|登录|注册|未登录|请登录|账号登录)$/;
 
 export function isPlausibleAccountName(raw: string | undefined): string {

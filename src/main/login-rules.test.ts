@@ -3,6 +3,7 @@ import test from "node:test";
 import type { Platform } from "../shared/types.ts";
 import {
   OUT_CONFIRM_MS,
+  isNamePage,
   isPlausibleAccountName,
   loginCookieNames,
   pageVerdict,
@@ -105,6 +106,45 @@ test("timeout falls back to the last page verdict, then to the cookie", () => {
   assert.equal(settleTimeout({}, true), true);
   assert.equal(settleTimeout({}, false), false);
   assert.equal(settleTimeout({ last: "out" }, true), false);
+});
+
+const namePages: Array<[Platform, string]> = [
+  ["douyin", "https://creator.douyin.com/creator-micro/home"],
+  ["kuaishou", "https://cp.kuaishou.com/profile"],
+  ["xiaohongshu", "https://creator.xiaohongshu.com/new/home"],
+  ["toutiao", "https://mp.toutiao.com/profile_v4/index"],
+  ["weixin", "https://channels.weixin.qq.com/platform"],
+  ["bilibili", "https://member.bilibili.com/platform/home"],
+  ["qqmedia", "https://om.qq.com/main"],
+  ["zhihu", "https://www.zhihu.com/"],
+  ["baijiahao", "https://baijiahao.baidu.com/builder/rc/home"],
+  ["weibo", "https://weibo.com/"],
+];
+
+const notNamePages: Array<[Platform, string]> = [
+  ["douyin", "https://creator.douyin.com/creator-micro/work-management/work-detail/7722378425964449051?tabKey=commentManagement"],
+  ["douyin", "https://www.douyin.com/user/self"],
+  ["kuaishou", "https://www.kuaishou.com/profile/3x6v4z44msafdz2"],
+  ["xiaohongshu", "https://www.xiaohongshu.com/explore/6af2827c000000001c030fa1"],
+  ["weixin", "https://channels.weixin.qq.com/login.html"],
+  ["zhihu", "https://zhuanlan.zhihu.com/p/2106009903110305381"],
+  ["zhihu", "https://www.zhihu.com/messages/abc"],
+  ["baijiahao", "https://baijiahao.baidu.com/builder/theme/bjh/login"],
+  ["weibo", "https://me.weibo.com/content/video"],
+  ["weibo", "https://api.weibo.com/chat"],
+  ["qqmedia", "https://om.qq.com/userAuth/index"],
+  ["bilibili", "https://message.bilibili.com/#/whisper/mid1"],
+  ["toutiao", "https://mp.toutiao.com/auth/page/login"],
+];
+
+test("account nickname is only read on the platform's own creator or account home", () => {
+  for (const [p, url] of namePages) assert.equal(isNamePage(p, url), true, url);
+});
+
+test("content pages and other sites never supply the account nickname", () => {
+  for (const [p, url] of notNamePages) assert.equal(isNamePage(p, url), false, url);
+  assert.equal(isNamePage("douyin", ""), false);
+  assert.equal(isNamePage("douyin", "not a url"), false);
 });
 
 test("placeholder or blank labels are not taken as the account nickname", () => {
