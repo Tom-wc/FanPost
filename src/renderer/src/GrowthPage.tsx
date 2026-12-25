@@ -27,9 +27,12 @@ function readTab(): GrowthTab {
 }
 
 const LOCKED = {
-  hot: { title: "热点创作是扩展插件", text: "每天抓 6 个平台热榜，按账号赛道让 AI 挑出能切入的选题，按每个账号的画像分别写图文，进待审箱确认后存草稿。插件还附带内容包导入和私信回复：一个文件夹放好各平台的视频图文，一次导入、一键发到多个平台多个号；私信抓取、单条和批量回复也在插件里。需要单独的插件卡密。" },
+  hot: { title: "热点创作是扩展插件", text: "每天抓 6 个平台热榜，按账号赛道让 AI 挑出能切入的选题，按每个账号的画像分别写图文，进待审箱确认后存草稿。插件还附带内容包导入和评论 · 私信工作台：一个文件夹放好各平台的视频图文，一次导入、一键发到多个平台多个号；评论和私信的抓取、单条和批量回复也在插件里。需要单独的插件卡密。" },
   pack: { title: "内容包导入是热点创作插件的功能", text: "一个选题一个文件夹，按平台命名放好视频、图片和文案，一次导入后逐条预览，存草稿或一键发到多个平台多个号。激活热点创作插件后可用。" },
+  leads: { title: "评论 · 私信是热点创作插件的功能", text: "评论和私信是一个工作台：把各平台作品下的评论和收到的私信抓到一个队列，按意向自动或批量回复。评论、私信都属于热点创作插件，激活插件卡密后可用。" },
 };
+
+const LOCKED_TOPIC: Record<keyof typeof LOCKED, "hot" | "pack" | "leads"> = { hot: "hot", pack: "pack", leads: "leads" };
 
 function HotLocked({ kind, onActivate }: { kind: keyof typeof LOCKED; onActivate: () => void }) {
   return (
@@ -40,7 +43,7 @@ function HotLocked({ kind, onActivate }: { kind: keyof typeof LOCKED; onActivate
         subTitle={LOCKED[kind].text}
         extra={[
           <Button type="primary" key="go" onClick={onActivate}>去激活插件</Button>,
-          <HelpLink key="help" topic={kind === "pack" ? "pack" : "hot"} label="先看使用说明" />,
+          <HelpLink key="help" topic={LOCKED_TOPIC[kind]} label="先看使用说明" />,
         ]}
       />
     </section>
@@ -104,7 +107,11 @@ export function GrowthPage({ data, setData, active, guard, onGoAccounts, onGoDra
               <HotLocked kind="pack" onActivate={onGoSettings} />
             )
           ) : tab === "leads" ? (
-            <LeadsPage accounts={data.accounts} onGoAccounts={onGoAccounts} dmLocked={!hotOn} onActivate={onGoSettings} />
+            hotOn ? (
+              <LeadsPage accounts={data.accounts} onGoAccounts={onGoAccounts} />
+            ) : (
+              <HotLocked kind="leads" onActivate={onGoSettings} />
+            )
           ) : null}
         </ErrorBoundary>
       </div>

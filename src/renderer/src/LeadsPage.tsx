@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Button, Checkbox, Empty, Input, Modal, Popconfirm, Popover, Progress, Result, Select, Switch, Tag, Tooltip, message } from "antd";
-import { FilterOutlined, LockOutlined, ReloadOutlined, SettingOutlined, ThunderboltOutlined, WarningFilled } from "@ant-design/icons";
+import { Alert, Button, Checkbox, Empty, Input, Modal, Popconfirm, Popover, Progress, Select, Switch, Tag, Tooltip, message } from "antd";
+import { FilterOutlined, ReloadOutlined, SettingOutlined, ThunderboltOutlined, WarningFilled } from "@ant-design/icons";
 import type { CommentItem, LeadKind, LeadsAccountRef, LeadsSettings, LeadsView, ReplyRule, MatchMode } from "../../shared/leads";
 import {
   DM_SCAN_WINDOW_LABEL,
@@ -96,13 +96,9 @@ function accountLabeler(accounts: LeadsAccountRef[]) {
 export function LeadsPage({
   accounts,
   onGoAccounts,
-  dmLocked = false,
-  onActivate,
 }: {
   accounts: Array<{ platform: Platform; loginStatus: string }>;
   onGoAccounts: () => void;
-  dmLocked?: boolean;
-  onActivate?: () => void;
 }) {
   const [view, setView] = useState<LeadsView>();
   const [loading, setLoading] = useState(true);
@@ -371,7 +367,6 @@ export function LeadsPage({
           <span><b className="num">{headStats.replied}</b><em>已回复</em></span>
         </div>
         <HelpLink topic="leads" label="使用说明" />
-        {!(isDm && dmLocked) && (
         <div className="leads-actions">
           <Select
             className="leads-window"
@@ -436,7 +431,6 @@ export function LeadsPage({
           </Tooltip>
           <Button icon={<SettingOutlined />} onClick={() => setRulesOpen(true)}>回复规则</Button>
         </div>
-        )}
       </section>
 
       <section className="panel leads-body">
@@ -444,11 +438,9 @@ export function LeadsPage({
           <div className="leads-kind">
             <button type="button" className={kind === "comment" ? "active" : ""} onClick={() => switchKind("comment")}>评论</button>
             <button type="button" className={kind === "dm" ? "active" : ""} onClick={() => switchKind("dm")}>
-              私信 {isDm && dmLocked && <LockOutlined />}
+              私信
             </button>
           </div>
-          {isDm && dmLocked ? null : (
-          <>
           <div className="leads-tabs">
             <button type="button" className={filter === "pending" ? "active" : ""} onClick={() => setFilter("pending")}>
               待回复 <b>{headStats.pending}</b>
@@ -463,22 +455,8 @@ export function LeadsPage({
             </Tooltip>
             <Switch size="small" checked={settings.autoSend} onChange={(v) => void saveSettings({ ...settings, autoSend: v })} />
           </span>
-          </>
-          )}
         </div>
 
-        {isDm && dmLocked ? (
-          <Result
-            icon={<LockOutlined />}
-            title="私信是热点创作插件的功能"
-            subTitle="评论抓取和回复不受影响。私信抓取、单条回复、批量回复和私信规则都需要先激活热点创作插件卡密。"
-            extra={[
-              <Button type="primary" key="go" onClick={onActivate}>去激活插件</Button>,
-              <Button key="back" onClick={() => switchKind("comment")}>回到评论</Button>,
-            ]}
-          />
-        ) : (
-          <>
         {progress && (
           <div className="leads-progress">
             <Progress percent={Math.round((progress.done / Math.max(1, progress.total)) * 100)} size="small" status="active" showInfo={false} />
@@ -582,8 +560,6 @@ export function LeadsPage({
             </div>
           ))}
         </div>
-          </>
-        )}
       </section>
 
       <Modal

@@ -396,7 +396,7 @@ export function registerLeads(deps: {
     if (!app.isPackaged) return;
     deps.assertLicensed();
   };
-  const assertDm = () => {
+  const assertPlugin = () => {
     if (!app.isPackaged) return;
     deps.assertFeature();
   };
@@ -444,6 +444,7 @@ export function registerLeads(deps: {
 
   ipcMain.handle("leads:scan", async (_e, raw: unknown) => {
     assertLicensed();
+    assertPlugin();
     if (scanning) return { ok: false, error: "上一次抓取还没结束，稍等一下" };
     const browsers = deps.browsers();
     if (!browsers) return { ok: false, error: "浏览器还没就绪" };
@@ -452,7 +453,6 @@ export function registerLeads(deps: {
       ? { platforms: raw as Platform[] }
       : ((raw || {}) as { platforms?: Platform[]; accountIds?: string[]; kind?: LeadKind });
     const kind: LeadKind = input.kind === "dm" ? "dm" : "comment";
-    if (kind === "dm") assertDm();
     const scanList = kind === "dm" ? DM_SCANNABLE : SCANNABLE;
     const picked = Array.isArray(input.platforms) && input.platforms.length
       ? input.platforms.filter((p) => scanList.includes(p))
@@ -547,6 +547,7 @@ export function registerLeads(deps: {
   /** 单条回复：定位评论 → 填入 → 可选点发送，结果落盘。批量回复也走这里。 */
   const replyOne = async (raw: unknown): Promise<{ ok: boolean; sent?: boolean; hint?: string; error?: string; sendButton?: string }> => {
     assertLicensed();
+    assertPlugin();
     const input = (raw || {}) as { id?: string; text?: string; send?: boolean };
     const file = await load();
     const item = file.comments.find((c) => c.id === input.id);
@@ -556,7 +557,6 @@ export function registerLeads(deps: {
     const browsers = deps.browsers();
     if (!browsers) return { ok: false, error: "浏览器还没就绪" };
     const isDm = itemKind(item) === "dm";
-    if (isDm) assertDm();
     const dmCfg = isDm ? DM_PAGES[item.platform] : undefined;
     const cfg = isDm ? undefined : COMMENT_PAGES[item.platform];
     if (isDm ? !dmCfg : !cfg) return { ok: false, error: isDm ? "这个平台还没接入私信" : "这个平台还没接入" };
@@ -651,12 +651,12 @@ export function registerLeads(deps: {
    */
   ipcMain.handle("leads:reply-all", async (_e, raw: unknown) => {
     assertLicensed();
+    assertPlugin();
     if (replying) return { ok: false, error: "上一批还在回复，等它跑完再开" };
     const file = await load();
     if (!file.settings.autoSend) return { ok: false, error: "批量回复会真的发出去，需要先打开「自动发送」" };
     const input = Array.isArray(raw) ? { platforms: raw as Platform[] } : ((raw || {}) as { platforms?: Platform[]; ids?: string[]; kind?: LeadKind });
     const kind: LeadKind = input.kind === "dm" ? "dm" : "comment";
-    if (kind === "dm") assertDm();
     const only = Array.isArray(input.platforms) && input.platforms.length ? input.platforms : undefined;
     // 只发用户勾选的那几条，不做「全表扫一遍全发」
     const wanted = Array.isArray(input.ids) && input.ids.length ? new Set(input.ids) : undefined;
