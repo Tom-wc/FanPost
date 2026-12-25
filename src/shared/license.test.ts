@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OFFLINE_GRACE_MS, REFRESH_INTERVAL_MS, canAddAccount, evaluateLicense, formatMachine, hasFeature, isPermanent, needsRefresh, normalizeCardKey, parsePayload, quotaOverflow, type LicensePayload } from "./license.ts";
+import { OFFLINE_GRACE_MS, REFRESH_INTERVAL_MS, canAddAccount, evaluateLicense, formatLocalDate, formatLocalDateTime, formatMachine, hasFeature, isPermanent, needsRefresh, normalizeCardKey, parsePayload, quotaOverflow, type LicensePayload } from "./license.ts";
 
 const NOW = Date.parse("2026-10-30T00:00:00Z");
 const day = 24 * 3600 * 1000;
@@ -114,4 +114,13 @@ test("扩展功能：老授权文件没有字段按未开通，未知值丢弃�
   assert.equal(hasFeature(evaluateLicense(lic({ features: ["mp-site"] }), "M2", NOW), "mp-site"), false);
   assert.equal(hasFeature(evaluateLicense(lic({ features: ["mp-site"], expiresAt: new Date(NOW - day).toISOString() }), "M1", NOW), "mp-site"), false);
   assert.equal(hasFeature(evaluateLicense(lic({ features: ["mp-site"], issuedAt: new Date(NOW - 8 * day).toISOString() }), "M1", NOW), "mp-site"), false);
+});
+
+test("授权时间按本地时区显示，和系统时间对得上", () => {
+  const local = new Date(2026, 11, 31, 9, 5, 0);
+  const iso = local.toISOString();
+  assert.equal(formatLocalDate(iso), "2026-12-31");
+  assert.equal(formatLocalDateTime(iso), "2026-12-31 09:05");
+  assert.equal(formatLocalDate(""), "");
+  assert.equal(formatLocalDateTime("坏时间"), "");
 });

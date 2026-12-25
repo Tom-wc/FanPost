@@ -94,3 +94,12 @@ export function settleStep(prev: Settle, page: PageVerdict, hasCookie: boolean, 
 }
 
 export const settleTimeout = (state: Settle, hasCookie: boolean) => (state.last ? state.last === "in" : hasCookie);
+
+const PLACEHOLDER_NAMES = /^(微博账号|快手账号|抖音账号|小红书账号|视频号|头条号|百家号|企鹅号|哔哩哔哩|知乎|账号|用户名|昵称|登录|注册|未登录|请登录|账号登录)$/;
+
+export function isPlausibleAccountName(raw: string | undefined): string {
+  const name = String(raw || "").replace(/\s+/g, " ").trim();
+  if (name.length < 2 || name.length >= 40) return "";
+  if (PLACEHOLDER_NAMES.test(name)) return "";
+  return name;
+}

@@ -5,6 +5,7 @@ import { sleep } from "./cdp";
 import {
   SETTLE_INTERVAL_MS,
   SETTLE_MAX_MS,
+  isPlausibleAccountName,
   loginCookieNames,
   pageVerdict,
   settleStep,
@@ -50,7 +51,8 @@ async function readPage(account: Account, wc: WebContents): Promise<PageState> {
     const signals = (await wc.executeJavaScript(LOGIN_SIGNALS)) as Signals;
     const verdict = pageVerdict(account.platform, signals, url);
     const script = NAME_SCRIPTS[account.platform];
-    const name = script ? String((await wc.executeJavaScript(script).catch(() => "")) || "") : signals.name;
+    const raw = script ? String((await wc.executeJavaScript(script).catch(() => "")) || "") : signals.name;
+    const name = isPlausibleAccountName(raw);
     void writeBrowserLog(
       "login-signal platform=" + account.platform + " url=" + url + " page=" + (verdict || "-") + " visibleLogin=" + signals.visibleLogin +
         ' name="' + (name || "") + '" textHead="' + (signals.text || "").slice(0, 120).replace(/\s+/g, " ") + '"',

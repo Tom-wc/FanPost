@@ -443,8 +443,9 @@ const WEIXIN_ROWS_FN = `(root) => {
   return [...list.querySelectorAll(".comment-item")].filter((el) => {
     if (!el.offsetParent) return false;
     if (el.parentElement && el.parentElement.closest(".comment-reply-list")) return false;
-    const main = el.querySelector(".comment-item-main") || el;
-    return !main.querySelector(".comment-author-bandage");
+    const bandage = el.querySelector(".comment-author-bandage");
+    if (bandage && !bandage.closest(".comment-reply-list")) return false;
+    return true;
   });
 }`;
 

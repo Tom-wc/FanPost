@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, Input, Modal, Popconfirm, Space, Tag, Typography, message } from "antd";
-import { QUOTA_ERROR, TIER_LABELS, TIER_LIMITS, TIER_PRICES, YEAR_PRICES, isPermanent, type LicenseView } from "../../shared/license";
+import { QUOTA_ERROR, TIER_LABELS, TIER_LIMITS, TIER_PRICES, YEAR_PRICES, formatLocalDate, formatLocalDateTime, isPermanent, type LicenseView } from "../../shared/license";
 import { platformMap } from "../../shared/platforms";
 import type { AppInfoView, AppLinkKey } from "../../shared/app-info";
 
@@ -92,7 +92,7 @@ export function LicensePanel({ onChanged }: { onChanged?: (v: LicenseView) => vo
         <b>{paid && trial ? "体验版" : TIER_LABELS[view.tier] + (paid && year ? "（年卡）" : "")}</b>
         <span>{paid ? "每个平台最多 " + view.limit + " 个账号" : "激活卡密后才能添加账号、填写和发布"}</span>
         {paid && <Tag color={view.reason ? "error" : trial || (year && left <= 30) ? "warning" : "success"}>{view.reason ? "暂不可用" : timed ? leftText : "已激活"}</Tag>}
-        {paid && timed && <span>到期 {trial ? new Date(view.expiresAt!).toLocaleString("zh-CN", { hour12: false }).slice(0, -3) : view.expiresAt!.slice(0, 10)}</span>}
+        {paid && timed && <span>到期 {trial ? formatLocalDateTime(view.expiresAt!) : formatLocalDate(view.expiresAt!)}</span>}
       </div>
       {reason && <Alert type="warning" showIcon message={reason} />}
       {view.over.length > 0 && (

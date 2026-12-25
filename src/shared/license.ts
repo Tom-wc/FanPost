@@ -101,6 +101,22 @@ export function formatMachine(hex: string) {
   return hex.slice(0, 16).toUpperCase().match(/.{4}/g)!.join("-");
 }
 
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+export function formatLocalDate(value: string | undefined): string {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+}
+
+export function formatLocalDateTime(value: string | undefined): string {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return formatLocalDate(value) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+}
+
 export interface LicenseView extends LicenseState {
   machine: string;
   over: QuotaOverflow[];

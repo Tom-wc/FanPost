@@ -534,6 +534,21 @@ export function mergeComments(existing: CommentItem[], incoming: CommentItem[], 
   return { list, added };
 }
 
+export function accountDisplayName(account: { id: string; name?: string; remark?: string }): string {
+  return (account.name || "").trim() || (account.remark || "").trim() || account.id;
+}
+
+export function withAccountNames(
+  items: CommentItem[],
+  accounts: Array<{ id: string; name?: string; remark?: string }>,
+): CommentItem[] {
+  const names = new Map(accounts.map((a) => [a.id, accountDisplayName(a)]));
+  return items.map((c) => {
+    const name = names.get(c.accountId);
+    return name && name !== c.accountName ? { ...c, accountName: name } : c;
+  });
+}
+
 export function commentKey(platform: string, accountId: string, commentId: string) {
   return platform + ":" + accountId + ":" + commentId;
 }

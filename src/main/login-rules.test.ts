@@ -3,6 +3,7 @@ import test from "node:test";
 import type { Platform } from "../shared/types.ts";
 import {
   OUT_CONFIRM_MS,
+  isPlausibleAccountName,
   loginCookieNames,
   pageVerdict,
   settleStep,
@@ -104,4 +105,16 @@ test("timeout falls back to the last page verdict, then to the cookie", () => {
   assert.equal(settleTimeout({}, true), true);
   assert.equal(settleTimeout({}, false), false);
   assert.equal(settleTimeout({ last: "out" }, true), false);
+});
+
+test("placeholder or blank labels are not taken as the account nickname", () => {
+  assert.equal(isPlausibleAccountName("Jackie"), "Jackie");
+  assert.equal(isPlausibleAccountName("  Jackie站长 "), "Jackie站长");
+  assert.equal(isPlausibleAccountName("微博账号"), "");
+  assert.equal(isPlausibleAccountName("快手账号"), "");
+  assert.equal(isPlausibleAccountName("登录"), "");
+  assert.equal(isPlausibleAccountName("a"), "");
+  assert.equal(isPlausibleAccountName(""), "");
+  assert.equal(isPlausibleAccountName(undefined), "");
+  assert.equal(isPlausibleAccountName("x".repeat(40)), "");
 });

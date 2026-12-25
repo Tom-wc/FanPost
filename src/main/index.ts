@@ -618,6 +618,7 @@ function ipc() {
     assertLicensed: () => {
       if (license.current().tier === "none") throw new Error(QUOTA_ERROR + "还没有激活授权。激活卡密后才能使用全部功能（添加账号、一键填写和发布、公众号、采集导入）。");
     },
+    assertFeature: () => assertFeature(FEATURE_HOT),
   });
   ipcMain.handle("safety:rules", () => ({ rules: license.safetyRules() ?? null, ...license.rulesInfo() }));
   ipcMain.handle("license:activate", async (_e, key: unknown) => {

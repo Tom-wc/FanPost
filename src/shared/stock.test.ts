@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildTermMessages, chineseTerms, isEnglishTerm, mergeClips, parseTerms, stockSignupUrl, isFreshSearch, pickRelevant, SEARCH_CACHE_MS, type StockClip } from "./stock.ts";
+import { buildPhotoTermMessages, buildTermMessages, chineseTerms, isEnglishTerm, mergeClips, parseTerms, stockSignupUrl, isFreshSearch, pickRelevant, SEARCH_CACHE_MS, type StockClip } from "./stock.ts";
 
 const clip = (id: string, duration: number): StockClip => ({ id, source: "pexels", url: "https://x/" + id + ".mp4", width: 1080, height: 1920, duration });
 
@@ -19,6 +19,41 @@ test("parseTerms cleans terms and pads missing shots", () => {
   const raw = 'ok {"shots":[["Coffee Cup!", "coffee cup", "morning kitchen light warm sun"],["跑步", "running shoes"]]}';
   assert.deepEqual(parseTerms(raw, 3), [["coffee cup", "morning kitchen light warm"], ["running shoes"], []]);
   assert.deepEqual(parseTerms("garbage", 2), [[], []]);
+});
+
+test("照片卡片的搜索词提示词按页给词，要求带中国/亚洲语境", () => {
+  const msgs = buildPhotoTermMessages(["杭州楼市回暖", "二手房挂牌量增加"], "杭州楼市");
+  assert.match(msgs[0].content, /Pixabay/);
+  assert.match(msgs[0].content, /china, chinese, asian/);
+  assert.match(msgs[0].content, /"pages"/);
+  assert.match(msgs[1].content, /Topic: 杭州楼市/);
+  assert.match(msgs[1].content, /Page 1 \(cover\): 杭州楼市回暖/);
+  assert.match(msgs[1].content, /Page 2: 二手房挂牌量增加/);
+});
+
+test("照片提示词的结果按 pages 字段解析", () => {
+  const raw = '{"pages":[["hangzhou skyline","chinese city buildings"],["chinese apartment building"],[]]}';
+  assert.deepEqual(parseTerms(raw, 3, "pages"), [["hangzhou skyline", "chinese city buildings"], ["chinese apartment building"], []]);
+  assert.deepEqual(parseTerms(raw, 2), [[], []]);
+});
+
+test("标签写 china 也能对上 chinese 这类词", () => {
+  const mk = (id: string, tags: string): StockClip => ({ id, source: "pixabay", url: id, width: 1080, height: 1920, duration: 0, tags });
+  const out = pickRelevant([{ term: "chinese city", clips: [mk("cn", "china, city, street"), mk("us", "usa, city, street")] }]);
+  assert.deepEqual(out.map((c) => c.id), ["cn"]);
+});
+
+test("搜索词带中国语境时，只有标签也带中国/亚洲的图才算相关", () => {
+  const mk = (id: string, tags: string): StockClip => ({ id, source: "pixabay", url: id, width: 1080, height: 1920, duration: 0, tags });
+  const out = pickRelevant([
+    {
+      term: "chinese apartment building",
+      clips: [mk("paris", "apartment, building, balcony, paris, france"), mk("china", "apartment, building, china, chinese"), mk("asia", "apartment, building, asia")],
+    },
+  ]);
+  assert.deepEqual(out.map((c) => c.id), ["china", "asia"]);
+  const neutral = pickRelevant([{ term: "apartment building", clips: [mk("paris", "apartment, building, balcony, paris, france")] }]);
+  assert.deepEqual(neutral.map((c) => c.id), ["paris"]);
 });
 
 test("没配 AI 时用中文画面词去搜，按是否英文选语言", () => {

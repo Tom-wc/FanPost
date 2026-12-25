@@ -68,6 +68,27 @@ export function buildTermMessages(shots: TermShot[], subject: string): { role: "
   ];
 }
 
+export function buildPhotoTermMessages(pages: string[], subject: string): { role: "system" | "user"; content: string }[] {
+  return [
+    {
+      role: "system",
+      content:
+        "You pick Pixabay stock-photo search terms for Chinese social-media cards (one cover plus several point pages). For every page give " +
+        TERMS_PER_SHOT +
+        " English search terms, each 1-" +
+        TERM_WORDS_MAX +
+        " words, most specific first. First name the concrete thing the page is about: a city or place name, landmark, industry, object, food, activity or scene. " +
+        "The content is Chinese domestic, so photos must look Chinese rather than western: add china, chinese, asian or the city/region name (beijing, shanghai, hangzhou, guangdong...) to the first two terms whenever the page is about a place, building, street, crowd, transport, food, festival, school, hospital, market or people; prefer Chinese architecture, Chinese food, Chinese streets and Asian hands or back views over western scenes. " +
+        "STRICT RULE: never output western portrait faces, selfies, US dollars, banknotes, foreign flags or western holidays. For abstract ideas (money, health, career, family, education) name a concrete Chinese everyday scene or object (e.g. 存钱 -> chinese coin jar, piggy bank coins, hand putting coin). " +
+        'Reply JSON only: {"pages":[["term","term","term"], ...]} with exactly one array per page, in order.',
+    },
+    {
+      role: "user",
+      content: ["Topic: " + subject, ...pages.map((p, i) => "Page " + (i + 1) + (i === 0 ? " (cover): " : ": ") + p)].join("\n"),
+    },
+  ];
+}
+
 const cleanTerm = (t: unknown) =>
   String(t ?? "")
     .replace(/[^A-Za-z0-9\s'-]/g, " ")
@@ -78,14 +99,14 @@ const cleanTerm = (t: unknown) =>
     .join(" ")
     .toLowerCase();
 
-export function parseTerms(raw: string, shotCount: number): string[][] {
+export function parseTerms(raw: string, shotCount: number, key = "shots"): string[][] {
   const start = raw.indexOf("{");
   const end = raw.lastIndexOf("}");
   let lists: unknown[] = [];
   if (start >= 0 && end > start) {
     try {
       const json: unknown = JSON.parse(raw.slice(start, end + 1));
-      if (isRecord(json) && Array.isArray(json.shots)) lists = json.shots;
+      if (isRecord(json) && Array.isArray(json[key])) lists = json[key] as unknown[];
     } catch {
       lists = [];
     }
@@ -110,8 +131,9 @@ export function chineseTerms(visual: string, subject: string): string[] {
 
 const STOP_WORDS = new Set(["the", "and", "with", "for", "from", "into", "a", "an", "of", "on", "in", "at", "to"]);
 const RELEVANT_SHARE = 0.5;
+const ALIAS = new Map([["chinese", "china"], ["asian", "asia"], ["japanese", "japan"], ["korean", "korea"]]);
 const stem = (w: string) => w.replace(/(ing|ed|es|s)$/u, (m) => (w.length - m.length >= 3 ? "" : m));
-const tokens = (text: string) => new Set(text.toLowerCase().split(/[^a-z]+/u).filter((w) => w.length > 1 && !STOP_WORDS.has(w)).map(stem));
+const tokens = (text: string) => new Set(text.toLowerCase().split(/[^a-z]+/u).filter((w) => w.length > 1 && !STOP_WORDS.has(w)).map((w) => ALIAS.get(w) ?? stem(w)));
 
 export interface TermResult {
   term: string;
@@ -125,6 +147,12 @@ const SENSITIVE = new Set(
 );
 
 export const isSensitive = (tags: string): boolean => [...tokens(tags)].some((t) => SENSITIVE.has(t));
+
+const REGION = new Set(
+  "china asia beijing shanghai hangzhou guangdong shenzhen guangzhou chengdu chongqing wuhan nanjing suzhou xian hongkong taiwan macau tibet"
+    .split(" ")
+    .map(stem),
+);
 
 const GENERIC = new Set(
   "morning early late night evening day daytime afternoon dawn sunrise sunset dusk sun sunlight light lighting golden hour dark bright warm cold water sky cloud fog mist nature outdoor indoor home relax relaxed calm peaceful beautiful time hand moving move hold holding place placing put open back view side close closeup"
@@ -141,7 +169,9 @@ export function pickRelevant(found: TermResult[]): StockClip[] {
     return Math.max(
       ...wanted.map((w) => {
         const hit = [...w].filter((x) => have.has(x));
-        return hit.some((x) => !GENERIC.has(x)) ? hit.length / w.size : 0;
+        if (!hit.some((x) => !GENERIC.has(x))) return 0;
+        if ([...w].some((x) => REGION.has(x)) && ![...have].some((x) => REGION.has(x))) return 0;
+        return hit.length / w.size;
       }),
     );
   };

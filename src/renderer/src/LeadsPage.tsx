@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Button, Checkbox, Empty, Input, Modal, Popconfirm, Popover, Progress, Select, Switch, Tag, Tooltip, message } from "antd";
-import { FilterOutlined, ReloadOutlined, SettingOutlined, ThunderboltOutlined, WarningFilled } from "@ant-design/icons";
+import { Alert, Button, Checkbox, Empty, Input, Modal, Popconfirm, Popover, Progress, Result, Select, Switch, Tag, Tooltip, message } from "antd";
+import { FilterOutlined, LockOutlined, ReloadOutlined, SettingOutlined, ThunderboltOutlined, WarningFilled } from "@ant-design/icons";
 import type { CommentItem, LeadKind, LeadsAccountRef, LeadsSettings, LeadsView, ReplyRule, MatchMode } from "../../shared/leads";
 import {
   DM_SCAN_WINDOW_LABEL,
@@ -93,7 +93,17 @@ function accountLabeler(accounts: LeadsAccountRef[]) {
   };
 }
 
-export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platform: Platform; loginStatus: string }>; onGoAccounts: () => void }) {
+export function LeadsPage({
+  accounts,
+  onGoAccounts,
+  dmLocked = false,
+  onActivate,
+}: {
+  accounts: Array<{ platform: Platform; loginStatus: string }>;
+  onGoAccounts: () => void;
+  dmLocked?: boolean;
+  onActivate?: () => void;
+}) {
   const [view, setView] = useState<LeadsView>();
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
@@ -361,6 +371,7 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
           <span><b className="num">{headStats.replied}</b><em>已回复</em></span>
         </div>
         <HelpLink topic="leads" label="使用说明" />
+        {!(isDm && dmLocked) && (
         <div className="leads-actions">
           <Select
             className="leads-window"
@@ -425,14 +436,19 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
           </Tooltip>
           <Button icon={<SettingOutlined />} onClick={() => setRulesOpen(true)}>回复规则</Button>
         </div>
+        )}
       </section>
 
       <section className="panel leads-body">
         <div className="panel-head">
           <div className="leads-kind">
             <button type="button" className={kind === "comment" ? "active" : ""} onClick={() => switchKind("comment")}>评论</button>
-            <button type="button" className={kind === "dm" ? "active" : ""} onClick={() => switchKind("dm")}>私信</button>
+            <button type="button" className={kind === "dm" ? "active" : ""} onClick={() => switchKind("dm")}>
+              私信 {isDm && dmLocked && <LockOutlined />}
+            </button>
           </div>
+          {isDm && dmLocked ? null : (
+          <>
           <div className="leads-tabs">
             <button type="button" className={filter === "pending" ? "active" : ""} onClick={() => setFilter("pending")}>
               待回复 <b>{headStats.pending}</b>
@@ -447,8 +463,22 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
             </Tooltip>
             <Switch size="small" checked={settings.autoSend} onChange={(v) => void saveSettings({ ...settings, autoSend: v })} />
           </span>
+          </>
+          )}
         </div>
 
+        {isDm && dmLocked ? (
+          <Result
+            icon={<LockOutlined />}
+            title="私信是热点创作插件的功能"
+            subTitle="评论抓取和回复不受影响。私信抓取、单条回复、批量回复和私信规则都需要先激活热点创作插件卡密。"
+            extra={[
+              <Button type="primary" key="go" onClick={onActivate}>去激活插件</Button>,
+              <Button key="back" onClick={() => switchKind("comment")}>回到评论</Button>,
+            ]}
+          />
+        ) : (
+          <>
         {progress && (
           <div className="leads-progress">
             <Progress percent={Math.round((progress.done / Math.max(1, progress.total)) * 100)} size="small" status="active" showInfo={false} />
@@ -552,7 +582,8 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
             </div>
           ))}
         </div>
-
+          </>
+        )}
       </section>
 
       <Modal
@@ -639,8 +670,8 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
               showIcon
               title={isDm ? "会给这个账号的对方发一条私信，不会群发" : "会给这个账号填一条回复，不会碰别人的作品"}
               description={isDm
-                ? "私信会填进和对方的会话输入框。关着自动发送时，到账号窗口确认内容再点发送；平台如果要求验证码，按提示过一次就行。"
-                : "回复会填进你自己的后台评论框。关着自动发送时，到账号窗口确认内容再点发送；平台如果要求验证码，按提示过一次就行。"}
+                ? "私信会填进和对方的会话输入框。关着自动发送时，到刚弹出的窗口确认内容再点发送；平台如果要求验证码，按提示过一次就行。"
+                : "回复会填进你自己的后台评论框。关着自动发送时，到刚弹出的窗口确认内容再点发送；平台如果要求验证码，按提示过一次就行。"}
             />
           </div>
         )}

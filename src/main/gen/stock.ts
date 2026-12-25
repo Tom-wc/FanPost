@@ -6,7 +6,7 @@ import { readSealed, writeSealed } from "../secure-file";
 import { loadAiConfig } from "../ai";
 import { completeChat } from "../ai/client";
 import { activeProvider, providerReady } from "../../shared/ai";
-import { buildTermMessages, chineseTerms, isFreshSearch, parseTerms, type StockClip, type StockKeys } from "../../shared/stock";
+import { buildPhotoTermMessages, buildTermMessages, chineseTerms, isFreshSearch, parseTerms, type StockClip, type StockKeys } from "../../shared/stock";
 import { parsePixabayPhotos, pixabayPhotoUrl } from "../../shared/stock-photo";
 import type { Shot } from "../../shared/storyboard";
 
@@ -101,6 +101,17 @@ export async function stockTerms(shots: Pick<Shot, "line" | "visual">[], subject
   const result = await completeChat(provider, buildTermMessages(shots, subject));
   if (!result.ok) return fallback;
   const terms = parseTerms(result.text, shots.length);
+  return terms.map((t, i) => (t.length ? t : fallback[i]));
+}
+
+export async function photoTerms(pages: string[], subject: string): Promise<string[][]> {
+  const config = await loadAiConfig();
+  const provider = activeProvider(config);
+  const fallback = pages.map((p) => chineseTerms(p, subject));
+  if (!provider || !providerReady(provider)) return fallback;
+  const result = await completeChat(provider, buildPhotoTermMessages(pages, subject));
+  if (!result.ok) return fallback;
+  const terms = parseTerms(result.text, pages.length, "pages");
   return terms.map((t, i) => (t.length ? t : fallback[i]));
 }
 

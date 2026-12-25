@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  accountDisplayName,
   applyScanWindow,
   classifyIntent,
   commentKey,
@@ -19,6 +20,7 @@ import {
   replyGapSec,
   sortQueue,
   windowCutoff,
+  withAccountNames,
   type CommentItem,
   type ReplyRule,
 } from "./leads.ts";
@@ -531,4 +533,27 @@ test("评论内容变了不会把已回复重置成待回复", () => {
   const merged = mergeComments([old], [changed]);
   assert.equal(merged.list[0].status, "replied");
   assert.equal(merged.list[0].replyText, "已回");
+});
+
+test("账号显示名按 昵称 → 备注 → id 取，空字符串不当名字", () => {
+  assert.equal(accountDisplayName({ id: "a1", name: "Jackie" }), "Jackie");
+  assert.equal(accountDisplayName({ id: "a1", name: "  ", remark: "小号" }), "小号");
+  assert.equal(accountDisplayName({ id: "a1" }), "a1");
+  assert.equal(accountDisplayName({ id: "a1", name: " Jackie ", remark: "小号" }), "Jackie");
+});
+
+test("旧评论里的账号名按当前账号刷新，账号没了就保留原名", () => {
+  const rows = [
+    item({ id: "1", accountId: "a1", accountName: "橘霸天（収徒）" }),
+    item({ id: "2", accountId: "a2", accountName: "微博账号" }),
+    item({ id: "3", accountId: "gone", accountName: "已删号" }),
+  ];
+  const out = withAccountNames(rows, [
+    { id: "a1", name: "Jackie" },
+    { id: "a2", name: "Jackie站长" },
+  ]);
+  assert.deepEqual(out.map((c) => c.accountName), ["Jackie", "Jackie站长", "已删号"]);
+  assert.equal(rows[0].accountName, "橘霸天（収徒）");
+  const same = item({ accountId: "a1", accountName: "Jackie" });
+  assert.equal(withAccountNames([same], [{ id: "a1", name: "Jackie" }])[0], same);
 });

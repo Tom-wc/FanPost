@@ -3,9 +3,11 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { Account, Platform } from "../../shared/types";
 import {
+  accountDisplayName,
   applyScanWindow,
   classifyIntent,
   commentKey,
+  withAccountNames,
   groupByAccount,
   leadsStats,
   mergeComments,
@@ -19,7 +21,6 @@ import {
   replyGapSec,
   ruleBudgetKey,
   sortQueue,
-  commentPageNeedsReload,
   DEFAULT_LEADS_SETTINGS,
   type CommentItem,
   type Intent,
@@ -32,6 +33,17 @@ import { DM_PAGES, DM_SCANNABLE, dmFillScript, isSystemDm, type DmPageConfig } f
 
 const FILE = () => path.join(app.getPath("userData"), "leads.json");
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const COMMENT_LOCATE_ATTEMPTS = 5;
+const DM_LOCATE_ATTEMPTS = 4;
+const DM_LIST_RELOAD_AT = 1;
+const DM_LIST_WAIT_MS = 5000;
+const DM_LOCATE_RETRY_MS = 2000;
+const PREPARE_MIN_WAIT_MS = 5000;
+const PREPARE_FALLBACK_WAIT_MS = 2500;
+const PREPARE_SETTLE_MS = 1500;
+const LOCATE_RETRY_MS = 2500;
+const LOCATE_NEEDLE_LEN = 40;
+const isLoginUrl = (url: string) => /\/(login|passport|sso)\b|login\./i.test(url);
 
 interface Budget {
   date: string;
@@ -132,7 +144,7 @@ function toItems(account: Account, raw: RawItem[], now = Date.now(), kind: LeadK
       id,
       platform: account.platform,
       accountId: account.id,
-      accountName: account.name || account.id,
+      accountName: accountDisplayName(account),
       itemId: kind === "dm" ? "" : itemId,
       itemTitle: kind === "dm" ? "" : r.itemTitle || "",
       commentId,
@@ -276,52 +288,45 @@ async function replyCommentPage(
 ): Promise<ReplyFillResult> {
   const itemRef = { itemId: item.itemId || "", itemTitle: item.itemTitle || "", content: item.content };
   const targetUrl = cfg.pageUrl ? cfg.pageUrl(itemRef) : cfg.itemUrl && item.itemId ? cfg.itemUrl(item.itemId) : cfg.listUrl;
-  // 先导航到评论页再亮窗口：反过来会先把账号页带回到首页，把目标页顶掉（小红书必现）
-  await browsers.withAccountPage(account, undefined, async (wc) => {
-    if (!String(wc.getURL()).startsWith(targetUrl)) await wc.loadURL(targetUrl).catch(() => undefined);
-    await wait(cfg.waitMs || 3500);
-  });
-  await browsers.show(account, "reveal");
-  const path = targetUrl.replace(/^https?:\/\/[^/]+/, "").split("?")[0];
+  const targetPath = targetUrl.replace(/^https?:\/\/[^/]+/, "").split("?")[0];
   const locateScript = cfg.locate || cfg.extract || EXTRACT_SCRIPT;
-  let prepared = false;
-  const located = await browsers.withAccountPage(account, undefined, async (wc) => {
-    let seen = { index: -1, url: wc.getURL(), count: 0 };
-    // 平台页面渲染有快有慢（小红书要等通知流刷出来，抖音详情页评论按 tab 懒加载），轮询几次再判定找不到
-    for (let attempt = 0; attempt < 5; attempt++) {
-      // 账号窗口可能一直停在同一个评论页上，页面里的数据是旧的（新评论不出来），找不到就强制刷新一次
-      if (commentPageNeedsReload(attempt, wc.getURL(), path)) {
-        await wc.loadURL(targetUrl).catch(() => undefined);
-        await wait(cfg.prepare ? Math.max(cfg.waitMs || 0, 5000) : 2500);
-        prepared = false;
-      }
-      if (!prepared && cfg.prepare) {
-        const prep = await wc.executeJavaScript(cfg.prepare(itemRef), true).catch(() => "");
-        prepared = !String(prep || "").includes('"ok":false');
-        await wait(1500);
-      }
-      const parsed = parseExtracted(await wc.executeJavaScript(locateScript, true).catch(() => ""));
-      const list = parsed.items || [];
-      const target = item.content.slice(0, 40);
-      const found = list.findIndex((r) => (r.content || "").includes(target));
-      seen = { index: found, url: String(parsed.url || wc.getURL()), count: list.length };
-      if (found >= 0) return seen;
-      await wait(2500);
-    }
-    return seen;
-  });
-  if (located.index < 0) {
-    return {
-      ok: false,
-      error:
-        "页面里没定位到这条评论（当前页 " + located.url.replace(/^https?:\/\/[^/]+/, "") + "，抓到 " + located.count + " 条），可能已刷新或需要翻页",
-    };
-  }
   const fill = cfg.fill || fillScript;
-  const result = (await browsers.withAccountPage(account, undefined, (wc) =>
-    wc.executeJavaScript(fill(located.index, body, send, cfg.replySel), true),
-  )) as string;
-  return parseFill(result);
+  return browsers.withHiddenPage(
+    account,
+    async (wc) => {
+      let prepared = false;
+      let located: { index: number; url: string; count: number } = { index: -1, url: "", count: 0 };
+      for (let attempt = 0; attempt < COMMENT_LOCATE_ATTEMPTS; attempt++) {
+        if (attempt > 0 || !String(wc.getURL()).includes(targetPath)) {
+          await wc.loadURL(targetUrl).catch(() => undefined);
+          await wait(cfg.prepare ? Math.max(cfg.waitMs || 0, PREPARE_MIN_WAIT_MS) : PREPARE_FALLBACK_WAIT_MS);
+          prepared = false;
+        }
+        const landed = String(wc.getURL());
+        if (isLoginUrl(landed)) return { ok: false, error: "跳到了登录页，这个账号可能掉线了" };
+        if (!prepared && cfg.prepare) {
+          const prep = await wc.executeJavaScript(cfg.prepare(itemRef), true).catch(() => "");
+          prepared = !String(prep || "").includes('"ok":false');
+          await wait(PREPARE_SETTLE_MS);
+        }
+        const parsed = parseExtracted(await wc.executeJavaScript(locateScript, true).catch(() => ""));
+        const list = parsed.items || [];
+        const needle = item.content.slice(0, LOCATE_NEEDLE_LEN);
+        located = { index: list.findIndex((r) => (r.content || "").includes(needle)), url: String(parsed.url || landed), count: list.length };
+        if (located.index >= 0) break;
+        await wait(LOCATE_RETRY_MS);
+      }
+      if (located.index < 0) {
+        return {
+          ok: false,
+          error:
+            "页面里没定位到这条评论（当前页 " + located.url.replace(/^https?:\/\/[^/]+/, "") + "，抓到 " + located.count + " 条），可能已刷新或需要翻页",
+        };
+      }
+      return parseFill(await wc.executeJavaScript(fill(located.index, body, send, cfg.replySel), true));
+    },
+    { keepIf: (result) => result.ok === true && result.sent !== true, title: "FanPost · 待确认发送" },
+  );
 }
 
 async function replyDmPage(
@@ -332,32 +337,28 @@ async function replyDmPage(
   body: string,
   send: boolean,
 ): Promise<ReplyFillResult> {
-  const openList = async () => {
-    await browsers.withAccountPage(account, undefined, async (wc) => {
-      await wc.loadURL(cfg.listUrl).catch(() => undefined);
-      await wait(cfg.waitMs || 5000);
-    });
-  };
-  await openList();
-  await browsers.show(account, "reveal");
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const step: { login?: boolean; result?: ReplyFillResult } = await browsers.withAccountPage(account, undefined, async (wc) => {
-      if (/\/(login|passport|sso)\b|login\./i.test(String(wc.getURL()))) return { login: true };
-      const parsed = parseExtracted(await wc.executeJavaScript(cfg.extract, true).catch(() => ""));
-      const list = (parsed.items || []).filter((r) => !isSystemDm(r.author || ""));
-      const index = list.findIndex((r) => (r.author || "").trim() === item.author);
-      if (index < 0) return {};
-      const raw = await wc
-        .executeJavaScript(dmFillScript(cfg, index, item.author, body, send), true)
-        .catch((e) => JSON.stringify({ ok: false, error: String(e) }));
-      return { result: parseFill(raw) };
-    });
-    if (step.login) return { ok: false, error: "跳到了登录页，这个账号可能掉线了" };
-    if (step.result) return step.result;
-    await wait(2000);
-    if (attempt === 1) await openList();
-  }
-  return { ok: false, error: "私信列表里没找到「" + item.author + "」这个会话，可能对方删了会话或列表有更新，重新抓取一次" };
+  return browsers.withHiddenPage(
+    account,
+    async (wc) => {
+      for (let attempt = 0; attempt < DM_LOCATE_ATTEMPTS; attempt++) {
+        if (attempt === 0 || attempt === DM_LIST_RELOAD_AT) {
+          await wc.loadURL(cfg.listUrl).catch(() => undefined);
+          await wait(cfg.waitMs || DM_LIST_WAIT_MS);
+        }
+        if (isLoginUrl(String(wc.getURL()))) return { ok: false, error: "跳到了登录页，这个账号可能掉线了" };
+        const parsed = parseExtracted(await wc.executeJavaScript(cfg.extract, true).catch(() => ""));
+        const list = (parsed.items || []).filter((r) => !isSystemDm(r.author || ""));
+        const index = list.findIndex((r) => (r.author || "").trim() === item.author);
+        if (index >= 0) {
+          const raw = await wc.executeJavaScript(dmFillScript(cfg, index, item.author, body, send), true).catch((e) => JSON.stringify({ ok: false, error: String(e) }));
+          return parseFill(raw);
+        }
+        await wait(DM_LOCATE_RETRY_MS);
+      }
+      return { ok: false, error: "私信列表里没找到「" + item.author + "」这个会话，可能对方删了会话或列表有更新，重新抓取一次" };
+    },
+    { keepIf: (result) => result.ok === true && result.sent !== true, title: "FanPost · 待确认发送" },
+  );
 }
 
 export function registerLeads(deps: {
@@ -365,14 +366,16 @@ export function registerLeads(deps: {
   getData: () => { accounts: Account[] };
   browsers: () => BrowserManager | undefined;
   assertLicensed: () => void;
+  assertFeature: () => void;
 }) {
   const view = async () => {
     const file = await load();
     const accounts = deps.getData().accounts;
+    const comments = withAccountNames(sortQueue(file.comments), accounts);
     return {
       settings: file.settings,
-      comments: sortQueue(file.comments),
-      stats: leadsStats(file.comments),
+      comments,
+      stats: leadsStats(comments),
       scanAt: file.scanAt,
       platforms: SCANNABLE,
       available: SCANNABLE.filter((p) => accounts.some((a) => a.platform === p && a.loginStatus === "logged_in")),
@@ -381,7 +384,7 @@ export function registerLeads(deps: {
       // 同平台多号是常态，界面按账号筛选要靠这份清单
       accounts: accounts.map((a) => ({
         id: a.id,
-        name: a.name || a.remark || a.id,
+        name: accountDisplayName(a),
         platform: a.platform,
         online: a.loginStatus === "logged_in",
       })),
@@ -392,6 +395,10 @@ export function registerLeads(deps: {
   const assertLicensed = () => {
     if (!app.isPackaged) return;
     deps.assertLicensed();
+  };
+  const assertDm = () => {
+    if (!app.isPackaged) return;
+    deps.assertFeature();
   };
 
   ipcMain.handle("leads:get", () => view());
@@ -445,6 +452,7 @@ export function registerLeads(deps: {
       ? { platforms: raw as Platform[] }
       : ((raw || {}) as { platforms?: Platform[]; accountIds?: string[]; kind?: LeadKind });
     const kind: LeadKind = input.kind === "dm" ? "dm" : "comment";
+    if (kind === "dm") assertDm();
     const scanList = kind === "dm" ? DM_SCANNABLE : SCANNABLE;
     const picked = Array.isArray(input.platforms) && input.platforms.length
       ? input.platforms.filter((p) => scanList.includes(p))
@@ -548,6 +556,7 @@ export function registerLeads(deps: {
     const browsers = deps.browsers();
     if (!browsers) return { ok: false, error: "浏览器还没就绪" };
     const isDm = itemKind(item) === "dm";
+    if (isDm) assertDm();
     const dmCfg = isDm ? DM_PAGES[item.platform] : undefined;
     const cfg = isDm ? undefined : COMMENT_PAGES[item.platform];
     if (isDm ? !dmCfg : !cfg) return { ok: false, error: isDm ? "这个平台还没接入私信" : "这个平台还没接入" };
@@ -614,8 +623,8 @@ export function registerLeads(deps: {
             : parsed.verify === "api" && parsed.status
               ? "接口返回 " + parsed.status + "，可能没发出去，到账号窗口看一眼"
               : parsed.sendButton
-                ? "已填进输入框但没确认发出，到账号窗口点「" + parsed.sendButton + "」"
-                : "已填进输入框，到账号窗口里确认后手动点发送",
+                ? "已填进输入框但没确认发出，在刚弹出的窗口里点「" + parsed.sendButton + "」"
+                : "已填进输入框，在刚弹出的窗口里确认后手动点发送",
       };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
@@ -647,6 +656,7 @@ export function registerLeads(deps: {
     if (!file.settings.autoSend) return { ok: false, error: "批量回复会真的发出去，需要先打开「自动发送」" };
     const input = Array.isArray(raw) ? { platforms: raw as Platform[] } : ((raw || {}) as { platforms?: Platform[]; ids?: string[]; kind?: LeadKind });
     const kind: LeadKind = input.kind === "dm" ? "dm" : "comment";
+    if (kind === "dm") assertDm();
     const only = Array.isArray(input.platforms) && input.platforms.length ? input.platforms : undefined;
     // 只发用户勾选的那几条，不做「全表扫一遍全发」
     const wanted = Array.isArray(input.ids) && input.ids.length ? new Set(input.ids) : undefined;
@@ -670,7 +680,8 @@ export function registerLeads(deps: {
         const item = ordered[i];
         deps.getWindow()?.webContents.send("leads:progress", { done: i, total: ordered.length, platform: item.platform, author: item.author });
         const res = await replyOneLocked({ id: item.id, send: true });
-        results.push({ platform: item.platform, account: item.accountName, author: item.author, ok: res.ok, sent: res.sent === true, error: res.error });
+        const account = deps.getData().accounts.find((a) => a.id === item.accountId);
+        results.push({ platform: item.platform, account: account ? accountDisplayName(account) : item.accountName, author: item.author, ok: res.ok, sent: res.sent === true, error: res.error });
         if (i < ordered.length - 1) {
           // 同一个号按「两条之间停多久」节流；换号再多停一会儿，几个号轮着动作更像批量操作
           const gap = replyGapSec(file.settings, ordered[i + 1].accountId === item.accountId);

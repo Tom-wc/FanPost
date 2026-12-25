@@ -27,7 +27,7 @@ function readTab(): GrowthTab {
 }
 
 const LOCKED = {
-  hot: { title: "热点创作是扩展插件", text: "每天抓 6 个平台热榜，按账号赛道让 AI 挑出能切入的选题，按每个账号的画像分别写图文，进待审箱确认后存草稿。插件还附带内容包导入：一个文件夹放好各平台的视频图文，一次导入、一键发到多个平台多个号。需要单独的插件卡密。" },
+  hot: { title: "热点创作是扩展插件", text: "每天抓 6 个平台热榜，按账号赛道让 AI 挑出能切入的选题，按每个账号的画像分别写图文，进待审箱确认后存草稿。插件还附带内容包导入和私信回复：一个文件夹放好各平台的视频图文，一次导入、一键发到多个平台多个号；私信抓取、单条和批量回复也在插件里。需要单独的插件卡密。" },
   pack: { title: "内容包导入是热点创作插件的功能", text: "一个选题一个文件夹，按平台命名放好视频、图片和文案，一次导入后逐条预览，存草稿或一键发到多个平台多个号。激活热点创作插件后可用。" },
 };
 
@@ -82,7 +82,7 @@ export function GrowthPage({ data, setData, active, guard, onGoAccounts, onGoDra
           <small>按平台放好素材，一次导入多平台视频图文</small>
         </button>
         <button type="button" role="tab" aria-selected={tab === "leads"} className={tab === "leads" ? "active" : ""} onClick={() => setTab("leads")}>
-          <b>评论 · 私信</b>
+          <b>评论 · 私信 {!hotOn && <LockOutlined className="growth-lock" />}</b>
           <small>抓取评论和私信，按意向自动或批量回复</small>
         </button>
       </div>
@@ -104,7 +104,7 @@ export function GrowthPage({ data, setData, active, guard, onGoAccounts, onGoDra
               <HotLocked kind="pack" onActivate={onGoSettings} />
             )
           ) : tab === "leads" ? (
-            <LeadsPage accounts={data.accounts} onGoAccounts={onGoAccounts} />
+            <LeadsPage accounts={data.accounts} onGoAccounts={onGoAccounts} dmLocked={!hotOn} onActivate={onGoSettings} />
           ) : null}
         </ErrorBoundary>
       </div>
