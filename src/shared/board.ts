@@ -39,6 +39,21 @@ export function accountCards(data: Pick<AppData, "accounts" | "tasks" | "publish
     );
 }
 
+export interface QuotaSummary {
+  used: number;
+  limit: number;
+  available: number;
+  online: number;
+  lost: number;
+}
+
+export function quotaSummary(cards: AccountCard[]): QuotaSummary {
+  const live = cards.filter((c) => c.account.loginStatus === "logged_in");
+  const used = live.reduce((n, c) => n + c.used, 0);
+  const limit = live.reduce((n, c) => n + c.limit, 0);
+  return { used, limit, available: Math.max(0, limit - used), online: live.length, lost: cards.length - live.length };
+}
+
 export type CalendarState = "published" | "scheduled" | "waiting" | "failed" | "running" | "planned";
 
 export interface CalendarItem {

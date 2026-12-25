@@ -51,6 +51,7 @@ const ratio = (v: unknown, fallback: number) => {
 };
 
 export const PACING_FALLBACK: PacingRules = { dailyDefault: 5, daily: {}, newAccountDays: 7, newAccountDaily: 2, minGapMin: 3 };
+export const NO_PACING: PacingRules = { dailyDefault: 0, daily: {}, newAccountDays: 0, newAccountDaily: 0, minGapMin: 0 };
 export const COPY_FALLBACK: CopyRules = { blockAt: 0.8, noOriginalAt: 0.3, warnAt: 0.5 };
 const MAX_WORDS = 3000;
 const MAX_PATTERN = 120;

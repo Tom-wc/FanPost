@@ -5,7 +5,7 @@ import { DEFAULT_SETTINGS, SETTING_LIMITS, SYSTEM_NOTIFY_OPTIONS } from "../../s
 import { HISTORY_OPTIONS } from "../../shared/history";
 import { platformMap } from "../../shared/platforms";
 import type { LeadsSettings } from "../../shared/leads";
-import { SCAN_WINDOW_OPTIONS } from "../../shared/leads";
+import { DM_SCAN_WINDOW_OPTIONS, SCAN_WINDOW_OPTIONS } from "../../shared/leads";
 import { LicensePanel } from "./LicensePanel";
 import { AddonPanel } from "./AddonPanel";
 import { MpPanel } from "./MpPanel";
@@ -79,6 +79,7 @@ function LeadsAutoCard({ onGo }: { onGo?: () => void }) {
 
   if (!settings) return <small className="muted">正在读取…</small>;
   const windowHint = SCAN_WINDOW_OPTIONS.find((o) => o.value === settings.scanWindow)?.hint || "";
+  const dmWindowHint = DM_SCAN_WINDOW_OPTIONS.find((o) => o.value === settings.dmScanWindow)?.hint || "";
   return (
     <>
       <label className="setting-row">
@@ -91,6 +92,19 @@ function LeadsAutoCard({ onGo }: { onGo?: () => void }) {
           value={settings.scanWindow}
           options={SCAN_WINDOW_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
           onChange={(v) => void save({ scanWindow: v })}
+          disabled={saving}
+        />
+      </label>
+      <label className="setting-row">
+        <span>
+          <b>只收多久以内的私信</b>
+          <small>{dmWindowHint}。和评论分开设，更早的旧私信抓的时候就挡掉了</small>
+        </span>
+        <Select
+          className="setting-select"
+          value={settings.dmScanWindow}
+          options={DM_SCAN_WINDOW_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+          onChange={(v) => void save({ dmScanWindow: v })}
           disabled={saving}
         />
       </label>

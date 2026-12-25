@@ -459,7 +459,8 @@ export function registerLeads(deps: {
     try {
       const file = await load();
       const win = file.settings.scanWindow;
-      summary.window = win;
+      const dmWin = file.settings.dmScanWindow;
+      summary.window = kind === "dm" ? dmWin : win;
       let list = file.comments;
       const incoming: CommentItem[] = [];
       const sendProgress = (done: number, total: number, name: string) =>
@@ -493,7 +494,7 @@ export function registerLeads(deps: {
           const items = toItems(account, parsed.items || [], Date.now(), kind);
           found = items.length;
           // 时效过滤：平台页面上的时间可能是一年前的，按设置的时间范围挡掉
-          const filtered = applyScanWindow(items, win);
+          const filtered = applyScanWindow(items, win, Date.now(), dmWin);
           if (filtered.unfiltered) summary.unfiltered.push(account.name || account.id);
           summary.skipped += filtered.skipped;
           summary.unknownTime += filtered.unknown;

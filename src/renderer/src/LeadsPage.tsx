@@ -3,6 +3,8 @@ import { Alert, Button, Checkbox, Empty, Input, Modal, Popconfirm, Popover, Prog
 import { FilterOutlined, ReloadOutlined, SettingOutlined, ThunderboltOutlined, WarningFilled } from "@ant-design/icons";
 import type { CommentItem, LeadKind, LeadsAccountRef, LeadsSettings, LeadsView, ReplyRule, MatchMode } from "../../shared/leads";
 import {
+  DM_SCAN_WINDOW_LABEL,
+  DM_SCAN_WINDOW_OPTIONS,
   INTENT_LABEL,
   LEAD_KIND_LABEL,
   DEFAULT_LEADS_SETTINGS,
@@ -110,6 +112,8 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
   const [kind, setKind] = useState<LeadKind>("comment");
   const [showStale, setShowStale] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number; phase?: "scan" | "reply"; author?: string }>();
+  const isDm = kind === "dm";
+  const activeWindow = isDm ? settings.dmScanWindow : settings.scanWindow;
 
   const refresh = async () => {
     try {
@@ -165,7 +169,7 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
         ? "扫了 " + s.accounts + " 个账号，抓到 " + s.scanned + " 个私信会话，新增 " + s.added + " 条"
         : "扫了 " + s.accounts + " 个账号，抓到 " + s.scanned + " 条，新增 " + s.added + " 条";
       const tails: string[] = [];
-      if (s.skipped) tails.push("超期跳过 " + s.skipped + " 条（" + SCAN_WINDOW_LABEL[s.window ?? settings.scanWindow] + "）");
+      if (s.skipped) tails.push("超期跳过 " + s.skipped + " 条（" + (isDm ? DM_SCAN_WINDOW_LABEL : SCAN_WINDOW_LABEL)[s.window ?? activeWindow] + "）");
       if (s.unknownTime) tails.push(s.unknownTime + " 条页面没给时间，已照收");
       if (s.unfiltered?.length) tails.push(s.unfiltered.join("、") + " 没识别到时间，这次没按时间过滤");
       const tail = tails.length ? "；" + tails.join("；") : "";
@@ -222,11 +226,11 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
   }, [kindItems, accountFilter]);
   const pendingAll = useMemo(() => accountFiltered.filter((c) => c.status === "pending"), [accountFiltered]);
   // 超出时间范围的旧评论默认收起来：留着能查，但不再混在今天要回的队列里
-  const staleIds = useMemo(() => pendingAll.filter((c) => isStale(c, settings.scanWindow)).map((c) => c.id), [pendingAll, settings.scanWindow]);
+  const staleIds = useMemo(() => pendingAll.filter((c) => isStale(c, activeWindow)).map((c) => c.id), [pendingAll, activeWindow]);
   const staleCount = staleIds.length;
   const pendingList = useMemo(
-    () => (showStale ? pendingAll : pendingAll.filter((c) => !isStale(c, settings.scanWindow))),
-    [pendingAll, settings.scanWindow, showStale],
+    () => (showStale ? pendingAll : pendingAll.filter((c) => !isStale(c, activeWindow))),
+    [pendingAll, activeWindow, showStale],
   );
   const list = useMemo(() => (filter === "pending" ? pendingList : accountFiltered.filter((c) => c.status === "replied")), [accountFiltered, filter, pendingList]);
   // 能被规则自动回复的：命中某条规则，且规则要求跳过负评时不是负评。始终按待回复算，不受当前签页影响
@@ -311,7 +315,6 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
     }),
     [pendingList, kindItems],
   );
-  const isDm = kind === "dm";
   const switchKind = (next: LeadKind) => {
     if (next === kind) return;
     setKind(next);
@@ -361,10 +364,9 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
         <div className="leads-actions">
           <Select
             className="leads-window"
-            value={settings.scanWindow}
-            disabled={isDm}
-            options={SCAN_WINDOW_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-            onChange={(v) => void saveSettings({ ...settings, scanWindow: v })}
+            value={activeWindow}
+            options={(isDm ? DM_SCAN_WINDOW_OPTIONS : SCAN_WINDOW_OPTIONS).map((o) => ({ value: o.value, label: o.label }))}
+            onChange={(v) => void saveSettings(isDm ? { ...settings, dmScanWindow: v } : { ...settings, scanWindow: v })}
           />
           <Select
             className="leads-accounts"
@@ -461,7 +463,7 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
           <div className="leads-alert" role="status">
             <WarningFilled className="leads-alert-icon" />
             <div className="leads-alert-main">
-              <b>{staleCount} 条{isDm ? "私信" : "评论"}超过「{SCAN_WINDOW_LABEL[settings.scanWindow]}」还没处理</b>
+              <b>{staleCount} 条{isDm ? "私信" : "评论"}超过「{(isDm ? DM_SCAN_WINDOW_LABEL : SCAN_WINDOW_LABEL)[activeWindow]}」还没处理</b>
               <small>这个时候再回过去意义不大。展开处理掉（回复或忽略），或者把右上角的时间范围调宽，这条提醒才会消失。</small>
             </div>
             <div className="leads-alert-ops">
@@ -525,9 +527,9 @@ export function LeadsPage({ accounts, onGoAccounts }: { accounts: Array<{ platfo
                   <Tag bordered={false} color={INTENT_TONE[c.intent]}>{INTENT_LABEL[c.intent]}</Tag>
                   <span className="muted">{platformMap[c.platform].name} · {c.accountName}</span>
                   <Tooltip title={c.postedAt ? "平台显示 " + exactTime(c.postedAt) : "这个平台的页面没给出时间，按抓取时间算"}>
-                    <span className={"muted lead-age" + (isStale(c, settings.scanWindow) ? " stale" : "")}>
+                    <span className={"muted lead-age" + (isStale(c, activeWindow) ? " stale" : "")}>
                       {c.timeUnknown ? "时间未知" : ago(c.postedAt ?? c.createdAt)}
-                      {isStale(c, settings.scanWindow) ? " · 超期" : ""}
+                      {isStale(c, activeWindow) ? " · 超期" : ""}
                     </span>
                   </Tooltip>
                   {c.itemTitle && <span className="muted lead-item-title">{c.itemTitle}</span>}

@@ -4,9 +4,9 @@ import { ArrowLeftOutlined, CalendarOutlined, CheckCircleOutlined, DeleteOutline
 import type { Account, AppData, Platform } from "../../shared/types";
 import { platformMap, platforms } from "../../shared/platforms";
 import { accountLabel } from "../../shared/accounts";
-import { accountCards, boardAlerts, MUTE_TTL_MS, pendingByAccount, visibleAlerts, type AccountCard, type AlertMutes, type BoardAlert } from "../../shared/board";
+import { accountCards, boardAlerts, MUTE_TTL_MS, pendingByAccount, quotaSummary, visibleAlerts, type AccountCard, type AlertMutes, type BoardAlert } from "../../shared/board";
 import type { LeadsView } from "../../shared/leads";
-import { PACING_FALLBACK, type PacingRules } from "../../shared/safety";
+import { NO_PACING, PACING_FALLBACK, type PacingRules } from "../../shared/safety";
 import { PlatformLogo } from "./PlatformLogo";
 import { useAccountActions } from "./AccountActions";
 import { PublishCalendar } from "./PublishCalendar";
@@ -93,17 +93,24 @@ export function AccountBoard({  data,
   const [view, setView] = useState<"board" | "calendar">("board");
   const [focus, setFocus] = useState<Platform>();
   const [pacing, setPacing] = useState<PacingRules>(PACING_FALLBACK);
+  const [rulesOk, setRulesOk] = useState(true);
   const [leads, setLeads] = useState<LeadsView>();
   const actions = useAccountActions({ setData, onRemoved });
   useEffect(() => {
-    void window.fanpost.getSafetyRules().then((r: { rules?: { pacing?: PacingRules } | null }) => r.rules?.pacing && setPacing(r.rules.pacing)).catch(() => undefined);
+    void window.fanpost
+      .getSafetyRules()
+      .then((r: { rules?: { pacing?: PacingRules } | null; ok?: boolean }) => {
+        setRulesOk(!!r.rules?.pacing);
+        if (r.rules?.pacing) setPacing(r.rules.pacing);
+      })
+      .catch(() => undefined);
   }, []);
   useEffect(() => {
     const load = () => void window.fanpost.getLeads().then(setLeads).catch(() => undefined);
     load();
     return window.fanpost.onLeadsChanged(load);
   }, []);
-  const cards = useMemo(() => accountCards(data, pacing, Date.now(), platforms.map((p) => p.id)), [data, pacing]);
+  const cards = useMemo(() => accountCards(data, rulesOk ? pacing : NO_PACING, Date.now(), platforms.map((p) => p.id)), [data, pacing, rulesOk]);
   const mutes: AlertMutes = data.settings.alertMutes;
   const saveMutes = async (next: AlertMutes) => {
     try {
@@ -129,16 +136,16 @@ export function AccountBoard({  data,
         lost: list.length - live.length,
         waiting: list.reduce((n, c) => n + c.waiting, 0),
         running: list.reduce((n, c) => n + c.running, 0),
-        used: list.reduce((n, c) => n + c.used, 0),
+        used: live.reduce((n, c) => n + c.used, 0),
         limit: live.reduce((n, c) => n + c.limit, 0),
         pending: list.reduce((n, c) => n + (pending.get(c.account.id) || 0), 0),
       });
     }
     return out.sort((a, b) => b.lost - a.lost || b.waiting - a.waiting);
   }, [cards, pending]);
-  const used = groups.reduce((n, g) => n + g.used, 0);
-  const limit = groups.reduce((n, g) => n + g.limit, 0);
-  const lostCards = cards.filter((c) => c.account.loginStatus === "logged_out");
+  const quota = quotaSummary(cards);
+  const used = quota.used;
+  const limit = quota.limit;
   const group = focus && groups.find((g) => g.platform === focus);
   const missing = platforms.map((p) => p.id).filter((id) => !groups.some((g) => g.platform === id));
 
@@ -321,8 +328,14 @@ export function AccountBoard({  data,
                 </div>
                 <div className="kb-summary-text">
                   <span className="kb-eyebrow">今日填写额度</span>
-                  <b className="kb-summary-big num">{Math.max(0, limit - used)}<small> 次可用</small></b>
-                  <span className="kb-summary-sub">{cards.length} 个账号 · {groups.length} 个平台 · {cards.length - lostCards.length} 在线</span>
+                  <b className="kb-summary-big num">{rulesOk ? quota.available : 0}<small> 次可用</small></b>
+                  {rulesOk ? (
+                    <span className="kb-summary-sub">
+                      {cards.length} 个账号 · {groups.length} 个平台 · {quota.online} 在线{quota.lost ? "，掉线账号不计入今日额度" : ""}
+                    </span>
+                  ) : (
+                    <span className="kb-summary-sub">安全规则还没下载到本机，去设置里刷新授权后才有今日额度</span>
+                  )}
                 </div>
               </div>
             </div>

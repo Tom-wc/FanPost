@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { accountCards, alertKeys, boardAlerts, calendarDays, calendarItems, dayKey, pendingByAccount, visibleAlerts, MUTE_TTL_MS } from "./board.ts";
+import { accountCards, alertKeys, boardAlerts, calendarDays, calendarItems, dayKey, pendingByAccount, quotaSummary, visibleAlerts, MUTE_TTL_MS } from "./board.ts";
 import type { CommentItem } from "./leads.ts";
-import { PACING_FALLBACK } from "./safety.ts";
+import { NO_PACING, PACING_FALLBACK } from "./safety.ts";
 import type { Account, PublishDraft, PublishTask, SavedDraft } from "./types.ts";
 
 const NOW = Date.parse("2026-11-23T10:00:00+08:00");
@@ -25,6 +25,28 @@ test("accountCards puts offline and waiting accounts first and counts today's fi
   assert.equal(cards.find((c) => c.account.id === "a")!.used, 1);
   assert.equal(cards.find((c) => c.account.id === "c")!.waiting, 1);
   assert.equal(cards.find((c) => c.account.id === "a")!.last!.id, "t2");
+});
+
+test("quotaSummary counts only online accounts for both limit and used", () => {
+  const cards = accountCards(
+    {
+      accounts: [acc("a", "douyin"), acc("b", "weixin", "logged_out"), acc("c", "zhihu")],
+      tasks: [],
+      publishLog: [
+        { accountId: "a", platform: "douyin", at: new Date(NOW - 3600_000).toISOString() },
+        { accountId: "b", platform: "weixin", at: new Date(NOW - 3600_000).toISOString() },
+      ],
+    },
+    { ...PACING_FALLBACK, dailyDefault: 5, daily: { douyin: 3 } },
+    NOW,
+    ["douyin", "weixin", "zhihu"],
+  );
+  assert.deepEqual(quotaSummary(cards), { used: 1, limit: 8, available: 7, online: 2, lost: 1 });
+});
+
+test("quotaSummary shows no daily quota when safety rules are missing", () => {
+  const cards = accountCards({ accounts: [acc("a", "douyin"), acc("c", "zhihu")], tasks: [], publishLog: [] }, NO_PACING, NOW, ["douyin", "zhihu"]);
+  assert.deepEqual(quotaSummary(cards), { used: 0, limit: 0, available: 0, online: 2, lost: 0 });
 });
 
 test("calendarItems derives state per batch and includes planned saved drafts", () => {

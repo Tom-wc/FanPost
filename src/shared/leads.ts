@@ -69,6 +69,8 @@ export interface LeadsSettings {
   maxScanWorks: number;
   /** 抓评时间窗口，默认只收最近 3 天 */
   scanWindow: ScanWindow;
+  /** 抓私信的时间窗口，和评论分开设，默认只收最近 3 天 */
+  dmScanWindow: ScanWindow;
 }
 
 export const DEFAULT_LEADS_SETTINGS: LeadsSettings = {
@@ -78,6 +80,7 @@ export const DEFAULT_LEADS_SETTINGS: LeadsSettings = {
   switchAccountGapSec: 60,
   maxScanWorks: 10,
   scanWindow: "3d",
+  dmScanWindow: "3d",
 };
 
 /** 同一账号两次回复的兜底下限：设置里写多小都不让连着发，连发是最像机器人的特征 */
@@ -116,6 +119,19 @@ export const SCAN_WINDOW_LABEL: Record<ScanWindow, string> = {
   "7d": "最近 7 天",
   "30d": "最近 30 天",
   all: "不限时间",
+};
+
+export const DM_SCAN_WINDOW_OPTIONS: Array<{ value: ScanWindow; label: string; hint: string }> = [
+  { value: "1d", label: "最近 1 天", hint: "只收前一天到现在的私信" },
+  { value: "3d", label: "最近 3 天", hint: "默认就是这一档：三天还没回，多半已经凉了" },
+  { value: "7d", label: "最近 7 天", hint: "一周内的私信都收，适合不常开软件的节奏" },
+  { value: "30d", label: "最近 30 天", hint: "一个月内的都收，列表会变长" },
+  { value: "all", label: "不限时间", hint: "平台给什么就收什么，包括很早以前的私信" },
+];
+
+export const DM_SCAN_WINDOW_LABEL: Record<ScanWindow, string> = {
+  ...SCAN_WINDOW_LABEL,
+  latest: "最近 3 天",
 };
 
 export const INTENT_LABEL: Record<Intent, string> = {
@@ -366,12 +382,12 @@ export interface WindowFilterResult {
 /**
  * 按时效收评论和私信。整页都拿不到时间时不做过滤——宁可多收，也不能因为没适配就把评论全丢了。
  */
-export function applyScanWindow(items: CommentItem[], w: ScanWindow, now = Date.now()): WindowFilterResult {
+export function applyScanWindow(items: CommentItem[], w: ScanWindow, now = Date.now(), dmW: ScanWindow = w): WindowFilterResult {
   if (!items.length) return { kept: [], skipped: 0, unknown: 0, unfiltered: false };
-  if (w === "all") return { kept: items, skipped: 0, unknown: 0, unfiltered: false };
+  if (w === "all" && dmW === "all") return { kept: items, skipped: 0, unknown: 0, unfiltered: false };
   const comments = items.filter((i) => itemKind(i) === "comment");
   const dms = items.filter((i) => itemKind(i) === "dm");
-  const dmWindow: ScanWindow = w === "latest" ? "3d" : w;
+  const dmWindow: ScanWindow = dmW === "latest" ? "3d" : dmW;
   const c = applyCommentWindow(comments, w, now);
   const d = applyCommentWindow(dms, dmWindow, now);
   return {
@@ -540,6 +556,7 @@ const num = (v: unknown, fallback: number, min: number, max: number) =>
 
 const MODES: MatchMode[] = ["any", "all", "none", "exact", "always"];
 const WINDOWS: ScanWindow[] = ["latest", "1d", "3d", "7d", "30d", "all"];
+const DM_WINDOWS: ScanWindow[] = ["1d", "3d", "7d", "30d", "all"];
 
 export function normalizeRule(raw: unknown, index: number): ReplyRule | undefined {
   if (!isRecord(raw)) return undefined;
@@ -574,6 +591,7 @@ export function normalizeLeadsSettings(raw: unknown): LeadsSettings {
     switchAccountGapSec: num(raw.switchAccountGapSec, DEFAULT_LEADS_SETTINGS.switchAccountGapSec, 0, 600),
     maxScanWorks: num(raw.maxScanWorks, DEFAULT_LEADS_SETTINGS.maxScanWorks, 1, 30),
     scanWindow: WINDOWS.includes(raw.scanWindow as ScanWindow) ? (raw.scanWindow as ScanWindow) : DEFAULT_LEADS_SETTINGS.scanWindow,
+    dmScanWindow: DM_WINDOWS.includes(raw.dmScanWindow as ScanWindow) ? (raw.dmScanWindow as ScanWindow) : DEFAULT_LEADS_SETTINGS.dmScanWindow,
   };
 }
 

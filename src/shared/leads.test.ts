@@ -418,6 +418,34 @@ test("时间窗口设置能存能读，乱写的值回落成 3 天", () => {
   assert.equal(normalizeLeadsSettings({}).scanWindow, "3d");
 });
 
+test("私信时间窗口单独存，老数据默认 3 天，「只抓最新一条」不适用于私信", () => {
+  assert.equal(normalizeLeadsSettings({ dmScanWindow: "30d" }).dmScanWindow, "30d");
+  assert.equal(normalizeLeadsSettings({ dmScanWindow: "all" }).dmScanWindow, "all");
+  assert.equal(normalizeLeadsSettings({ dmScanWindow: "latest" }).dmScanWindow, "3d");
+  assert.equal(normalizeLeadsSettings({ dmScanWindow: "999d" }).dmScanWindow, "3d");
+  assert.equal(normalizeLeadsSettings({ scanWindow: "1d" }).dmScanWindow, "3d");
+});
+
+test("评论和私信各按自己的时间窗口过滤", () => {
+  const rows = [
+    item({ id: "c-2h", postedAt: NOW - 2 * 3600000, createdAt: NOW }),
+    item({ id: "c-2d", postedAt: NOW - 2 * DAY, createdAt: NOW }),
+    item({ id: "c-10d", postedAt: NOW - 10 * DAY, createdAt: NOW }),
+    item({ id: "dm-2h", kind: "dm", postedAt: NOW - 2 * 3600000, createdAt: NOW }),
+    item({ id: "dm-2d", kind: "dm", postedAt: NOW - 2 * DAY, createdAt: NOW }),
+    item({ id: "dm-10d", kind: "dm", postedAt: NOW - 10 * DAY, createdAt: NOW }),
+  ];
+  const r = applyScanWindow(rows, "1d", NOW, "30d");
+  assert.deepEqual(r.kept.map((x) => x.id), ["dm-2h", "dm-2d", "dm-10d", "c-2h"]);
+  assert.equal(r.skipped, 2);
+  const r2 = applyScanWindow(rows, "all", NOW, "1d");
+  assert.deepEqual(r2.kept.map((x) => x.id), ["dm-2h", "c-2h", "c-2d", "c-10d"]);
+  assert.equal(r2.skipped, 2);
+  const r3 = applyScanWindow(rows, "all", NOW, "all");
+  assert.equal(r3.kept.length, 6);
+  assert.equal(r3.skipped, 0);
+});
+
 test("重新抓到时补上真实时间，已处理状态不被覆盖", () => {
   const old = item({ id: "k1", status: "replied", postedAt: undefined, timeUnknown: true });
   const fresh = item({ id: "k1", status: "pending", postedAt: NOW - 2 * DAY, timeText: "2天前" });
