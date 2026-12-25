@@ -3,6 +3,7 @@ import type { ContentType, Platform } from "../../shared/types";
 import { flatDocument, indexNodes, mouseClick, nodeBox, parentOf, pressKey, readAttrs, backendId, sleep } from "./cdp";
 import { submitRuleFor } from "../submit-rules";
 import { writeBrowserLog } from "../log-bus";
+import { CAPTCHA_PROBE_JS, emptyProbe, isCaptchaProbe, VERIFY_LAYER, type CaptchaProbe } from "./captcha";
 
 const findTarget = (texts: string[], scope: string) =>
   "(()=>{const all=root=>{const r=[];for(const e of root.querySelectorAll('*')){r.push(e);if(e.shadowRoot)r.push(...all(e.shadowRoot))}return r};const v=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';const want=" +
@@ -53,8 +54,18 @@ async function uncover(wc: WebContents, point: { x: number; y: number }, texts: 
   }
   return cover;
 }
-const CAPTCHA = /安全验证|请完成下方验证|拖动.{0,6}滑块|滑块验证|扫码验证|请完成短信验证|短信验证码/;
-const VERIFY_LAYER = /verify|captcha/i;
+async function captchaProbe(wc: WebContents): Promise<CaptchaProbe> {
+  const raw = (await wc.executeJavaScript(CAPTCHA_PROBE_JS).catch(() => null)) as Partial<CaptchaProbe> | null;
+  if (!raw || typeof raw !== "object") return emptyProbe();
+  return {
+    dialog: typeof raw.dialog === "string" ? raw.dialog : "",
+    frames: typeof raw.frames === "string" ? raw.frames : "",
+    href: typeof raw.href === "string" ? raw.href : "",
+  };
+}
+
+const CAPTCHA_PRE_REASON = "平台弹出了短信或安全验证，需要你本人完成";
+const CAPTCHA_POST_REASON = "平台弹出了安全验证（拖动滑块/扫码），需要你本人完成";
 
 export async function autoSubmit(wc: WebContents, platform: Platform, type: ContentType): Promise<{ ok: boolean; reason: string; captcha?: boolean; settled?: boolean }> {
   const rule = submitRuleFor(platform, type);
@@ -70,7 +81,7 @@ export async function autoSubmit(wc: WebContents, platform: Platform, type: Cont
   await sleep(400);
   if (!pierced) {
     const cover = await uncover(wc, target, rule.texts);
-    if (VERIFY_LAYER.test(cover) || CAPTCHA.test(await wc.executeJavaScript(pageText).catch(() => ""))) return { ok: false, captcha: true, reason: "平台弹出了短信或安全验证，需要你本人完成" };
+    if (VERIFY_LAYER.test(cover) || isCaptchaProbe(await captchaProbe(wc))) return { ok: false, captcha: true, reason: CAPTCHA_PRE_REASON };
     if (cover) return { ok: false, reason: "「" + rule.texts[0] + "」按钮被页面上的弹层挡住了（" + cover + "），请关掉弹层后手动点发布" };
   }
   const fresh = pierced ? await pierceTarget(wc, rule.texts) : await wc.executeJavaScript(findTarget(rule.texts, rule.scope || "button")).catch(() => null);
@@ -83,7 +94,7 @@ export async function autoSubmit(wc: WebContents, platform: Platform, type: Cont
     await sleep(1500);
     const text: string = await wc.executeJavaScript(pageText).catch(() => "");
     lastText = text;
-    if (CAPTCHA.test(text)) return { ok: false, captcha: true, reason: "平台弹出了安全验证（拖动滑块/扫码），需要你本人完成" };
+    if (isCaptchaProbe(await captchaProbe(wc))) return { ok: false, captcha: true, reason: CAPTCHA_POST_REASON };
     if (rule.done.test(text)) {
       settled = true;
       break;
@@ -97,7 +108,7 @@ export async function autoSubmit(wc: WebContents, platform: Platform, type: Cont
     }
   }
   await sleep(1500);
-  if (CAPTCHA.test(await wc.executeJavaScript(pageText).catch(() => ""))) return { ok: false, captcha: true, reason: "平台弹出了安全验证（拖动滑块/扫码），需要你本人完成" };
+  if (isCaptchaProbe(await captchaProbe(wc))) return { ok: false, captcha: true, reason: CAPTCHA_POST_REASON };
   if (!settled) await writeBrowserLog(platform + "-submit-unsettled confirmed=" + confirmed + " text=" + lastText.replace(/\s+/g, " ").slice(-1500));
   return { ok: true, reason: "", settled };
 }
