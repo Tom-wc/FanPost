@@ -5,6 +5,7 @@ import {
   DeleteOutlined,
   ImportOutlined,
   PlusOutlined,
+  ReloadOutlined,
   SaveOutlined,
   ThunderboltOutlined,
   PictureOutlined,
@@ -27,6 +28,7 @@ interface ResultItem {
   data: string;
   prompt: string;
   size: string;
+  sizeValue?: string;
   file?: string;
 }
 
@@ -120,7 +122,7 @@ function ImportPane({ onApply, onClose }: { onApply: (slots: ImageSlot[]) => voi
   );
 }
 
-function ResultCard({ item, onInsert, onCover, onExport }: { item: ResultItem; onInsert?: (file: string) => void; onCover?: (file: string) => void; onExport: (item: ResultItem) => void }) {
+function ResultCard({ item, regenerating, disabled, onInsert, onCover, onExport, onRegenerate }: { item: ResultItem; regenerating?: boolean; disabled?: boolean; onInsert?: (file: string) => void; onCover?: (file: string) => void; onExport: (item: ResultItem) => void; onRegenerate?: () => void }) {
   const ready = !!item.file;
   return (
     <div className="istudio-card">
@@ -132,6 +134,7 @@ function ResultCard({ item, onInsert, onCover, onExport }: { item: ResultItem; o
       <div className="istudio-card-actions">
         {onInsert && <Button size="small" type="primary" icon={<PictureOutlined />} disabled={!ready} onClick={() => item.file && onInsert(item.file)}>插入正文</Button>}
         {onCover && <Button size="small" disabled={!ready} onClick={() => item.file && onCover(item.file)}>设为封面</Button>}
+        {onRegenerate && <Button size="small" icon={<ReloadOutlined />} loading={regenerating} disabled={disabled} onClick={onRegenerate}>重新生成</Button>}
         <Button size="small" icon={<SaveOutlined />} disabled={!ready} onClick={() => onExport(item)}>存到本地</Button>
       </div>
     </div>
@@ -146,6 +149,8 @@ export function ImageStudio({ open, onClose, onInsert, onCover, insertLabel = "�
   const [error, setError] = useState("");
   const [results, setResults] = useState<ResultItem[]>([]);
   const [failed, setFailed] = useState<Array<{ prompt: string; error: string }>>([]);
+  const [regen, setRegen] = useState<number | null>(null);
+  const busy = running || regen !== null;
   const initialKey = JSON.stringify(initialSlots ?? []);
 
   useEffect(() => {
@@ -198,7 +203,7 @@ export function ImageStudio({ open, onClose, onInsert, onCover, insertLabel = "�
         }
         for (const data of one.images) {
           const saved = await window.fanpost.saveImageFile({ data });
-          out.push({ data, prompt: one.prompt, size: one.size || "默认尺寸", ...(saved.ok && saved.path ? { file: saved.path } : {}) });
+          out.push({ data, prompt: one.prompt, size: one.size || "默认尺寸", ...(one.size ? { sizeValue: one.size } : {}), ...(saved.ok && saved.path ? { file: saved.path } : {}) });
         }
       }
       setResults(out);
@@ -211,6 +216,25 @@ export function ImageStudio({ open, onClose, onInsert, onCover, insertLabel = "�
     } finally {
       setRunning(false);
       setProgress("");
+    }
+  };
+  const regenerate = async (index: number) => {
+    const item = results[index];
+    if (!item || busy) return;
+    setRegen(index);
+    try {
+      const r = await window.fanpost.generateImageBatch({ slots: [{ prompt: item.prompt, ...(item.sizeValue ? { size: item.sizeValue } : {}) }] });
+      const one = r.results[0];
+      if (!one || !one.ok || !one.images.length) return message.error("重新生成失败：" + (one?.error || r.error || "没出图"));
+      const data = one.images[0];
+      const saved = await window.fanpost.saveImageFile({ data });
+      setResults((list) => list.map((x, i) => (i === index ? { data, prompt: item.prompt, size: item.size, ...(item.sizeValue ? { sizeValue: item.sizeValue } : {}), ...(saved.ok && saved.path ? { file: saved.path } : {}) } : x)));
+      if (saved.ok && saved.path) message.success("重新生成好了");
+      else message.warning("新图生成好了，但没能存到本地：" + (saved.error || "未知原因"));
+    } catch (e) {
+      message.error("重新生成失败：" + errText(e));
+    } finally {
+      setRegen(null);
     }
   };
   const exportOne = async (item: ResultItem) => {
@@ -239,8 +263,8 @@ export function ImageStudio({ open, onClose, onInsert, onCover, insertLabel = "�
     <Modal
       title={<span><ThunderboltOutlined /> AI 生图 <HelpLink topic="image" label="使用说明" /></span>}
       open={open}
-      onCancel={() => { if (!running) onClose(); }}
-      maskClosable={!running}
+      onCancel={() => { if (!busy) onClose(); }}
+      maskClosable={!busy}
       width={860}
       footer={null}
       destroyOnHidden
@@ -249,12 +273,12 @@ export function ImageStudio({ open, onClose, onInsert, onCover, insertLabel = "�
         <div className="istudio-top">
           <label>
             <span className="muted">一次生成</span>
-            <InputNumber min={1} max={IMAGE_SLOT_MAX} value={slots.length} disabled={running} onChange={(v) => resize(Number(v))} />
+            <InputNumber min={1} max={IMAGE_SLOT_MAX} value={slots.length} disabled={busy} onChange={(v) => resize(Number(v))} />
             <span className="muted">张</span>
           </label>
           <div className="istudio-top-actions">
-            <Button icon={<ImportOutlined />} disabled={running} onClick={() => setImporting((v) => !v)}>导入设定</Button>
-            <Button icon={<CopyOutlined />} disabled={running} onClick={() => void copySettings()}>复制设定</Button>
+            <Button icon={<ImportOutlined />} disabled={busy} onClick={() => setImporting((v) => !v)}>导入设定</Button>
+            <Button icon={<CopyOutlined />} disabled={busy} onClick={() => void copySettings()}>复制设定</Button>
           </div>
         </div>
         {importing && <ImportPane onApply={applyImport} onClose={() => setImporting(false)} />}
@@ -264,8 +288,8 @@ export function ImageStudio({ open, onClose, onInsert, onCover, insertLabel = "�
           ))}
         </div>
         <div className="istudio-run">
-          <Button type="primary" size="large" icon={<ThunderboltOutlined />} loading={running} disabled={running} onClick={() => void generate()}>开始生成</Button>
-          <Button icon={<PlusOutlined />} disabled={running || slots.length >= IMAGE_SLOT_MAX} onClick={() => resize(slots.length + 1)}>加一张</Button>
+          <Button type="primary" size="large" icon={<ThunderboltOutlined />} loading={running} disabled={busy} onClick={() => void generate()}>开始生成</Button>
+          <Button icon={<PlusOutlined />} disabled={busy || slots.length >= IMAGE_SLOT_MAX} onClick={() => resize(slots.length + 1)}>加一张</Button>
           <span className="muted">用「设置 → 功能设置 → 生图模型」里选中的模型；每张提示词和尺寸都可以不同。</span>
         </div>
         {running && <Alert type="info" showIcon message={progress || "正在生成…"} />}
@@ -286,7 +310,7 @@ export function ImageStudio({ open, onClose, onInsert, onCover, insertLabel = "�
             </div>
             <div className="istudio-grid">
               {results.map((item, i) => (
-                <ResultCard key={i} item={item} onInsert={onInsert ? insertOne : undefined} onCover={onCover ? coverOne : undefined} onExport={(it) => void exportOne(it)} />
+                <ResultCard key={i} item={item} regenerating={regen === i} disabled={busy} onRegenerate={() => void regenerate(i)} onInsert={onInsert ? insertOne : undefined} onCover={onCover ? coverOne : undefined} onExport={(it) => void exportOne(it)} />
               ))}
             </div>
           </div>
