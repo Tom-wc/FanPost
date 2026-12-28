@@ -67,7 +67,12 @@ export function pacingText(b: PacingBlock, who: string) {
 
 export const dropTaskLog = (log: PublishLogEntry[], taskId: string): PublishLogEntry[] => log.filter((e) => e.taskId !== taskId);
 
-const FILLED: PublishTask["status"][] = ["success", "manual_required", "dismissed"];
+export function dropDismissedLog(log: PublishLogEntry[], tasks: Pick<PublishTask, "id" | "status">[]): PublishLogEntry[] {
+  const ids = new Set(tasks.filter((t) => t.status === "dismissed").map((t) => t.id));
+  return ids.size ? log.filter((e) => !e.taskId || !ids.has(e.taskId)) : log;
+}
+
+const FILLED: PublishTask["status"][] = ["success", "manual_required"];
 
 export function repairTodayLog(log: PublishLogEntry[], tasks: Pick<PublishTask, "id" | "accountId" | "platform" | "status" | "createdAt">[], now: number): PublishLogEntry[] {
   const from = startOfDay(now);

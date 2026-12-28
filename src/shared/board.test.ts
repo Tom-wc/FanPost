@@ -69,6 +69,20 @@ test("calendarItems derives state per batch and includes planned saved drafts", 
   assert.equal(byId["s:s1"].total, 2);
 });
 
+test("calendarItems treats dismissed failed tasks as failed rather than published", () => {
+  const drafts = [draft("dis", "2026-11-23T01:00:00Z"), draft("mix", "2026-11-23T01:00:00Z")];
+  const tasks = [task("1", "dis", "a", "dismissed", "bilibili"), task("2", "mix", "a", "success", "bilibili"), task("3", "mix", "b", "dismissed", "bilibili")];
+  const days = calendarDays(NOW, 1, 2);
+  const items = calendarItems({ drafts, tasks, savedDrafts: [] }, days[0], days[days.length - 1] + 86_400_000, NOW);
+  const byId = Object.fromEntries(items.map((i) => [i.id, i]));
+  assert.equal(byId["d:dis"].state, "failed");
+  assert.equal(byId["d:dis"].done, 0);
+  assert.equal(byId["d:dis"].total, 1);
+  assert.equal(byId["d:mix"].state, "failed");
+  assert.equal(byId["d:mix"].done, 1);
+  assert.equal(byId["d:mix"].total, 2);
+});
+
 test("calendarDays starts on Monday of the previous week and spans whole weeks", () => {
   const days = calendarDays(NOW, 1, 2);
   assert.equal(days.length, 28);

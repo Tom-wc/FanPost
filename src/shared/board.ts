@@ -84,8 +84,8 @@ function stateOf(tasks: PublishTask[], scheduledAt: string | undefined, now: num
   if (scheduledAt && Date.parse(scheduledAt) > now && tasks.every((t) => t.status === "pending")) return "scheduled";
   if (tasks.some(needsYou)) return "waiting";
   if (tasks.some((t) => RUNNING.includes(t.status) || isConfirming(t))) return "running";
-  if (tasks.length && tasks.every((t) => t.status === "success" || t.status === "dismissed")) return "published";
-  if (tasks.some((t) => t.status === "failed")) return "failed";
+  if (tasks.length && tasks.every((t) => t.status === "success")) return "published";
+  if (tasks.some((t) => t.status === "failed" || t.status === "dismissed")) return "failed";
   return "published";
 }
 

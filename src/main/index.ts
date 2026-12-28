@@ -46,7 +46,7 @@ import { FEATURE_ERROR, FEATURE_HOT, FEATURE_LABELS, QUOTA_ERROR, TIER_LABELS, c
 import { RULES_MISSING, SAFETY_ERROR } from "../shared/safety-review";
 import { PACK_MISSING } from "../shared/platform-pack";
 import { currentPack } from "./platform-pack";
-import { dropTaskLog, effectiveGapMin, pruneLog, repairTodayLog } from "../shared/pacing";
+import { dropDismissedLog, dropTaskLog, effectiveGapMin, pruneLog, repairTodayLog } from "../shared/pacing";
 import { parseSource } from "../shared/copy-check";
 import { registerGrabIpc } from "./grab/ipc";
 import { registerAi } from "./ai";
@@ -384,6 +384,7 @@ async function verifyTask(id: string, manual: boolean): Promise<{ ok: boolean; r
       await store.update((d) => {
         const t = d.tasks.find((x) => x.id === id);
         if (t) Object.assign(t, { status: "failed", message: "已发出但平台审核没通过（被限流）：" + result.audit!.reason.replace(/[。.]+$/, "") + "。到平台后台「笔记管理」修改或删除这条。", updatedAt: new Date().toISOString() });
+        d.publishLog = dropTaskLog(d.publishLog, id);
       });
       await notifyTask(id);
       win?.webContents.send("data:changed");
@@ -411,6 +412,7 @@ async function verifyTask(id: string, manual: boolean): Promise<{ ok: boolean; r
           });
         dropped = dropTaskReminders(d, id);
       });
+      await logFill(task);
       if (dropped) win?.webContents.send("data:changed");
       await notifyTask(id);
       await pruneHistory();
@@ -484,6 +486,7 @@ async function dismissTasks(match: (t: PublishTask) => boolean) {
         cancelAutoVerify(t.id);
         Object.assign(t, { status: "dismissed", message: "已忽略，不再提醒。需要时可在发布记录里重新打开发布页。", updatedAt: new Date().toISOString() });
       }
+    d.publishLog = dropDismissedLog(d.publishLog, d.tasks);
   });
   await pruneHistory();
 }
@@ -1336,6 +1339,8 @@ function ipc() {
         });
       dropTaskReminders(d, id);
     });
+    const done = store.get().tasks.find((x) => x.id === id);
+    if (done && done.status === "success") await logFill(done);
     await pruneHistory();
     return store.get();
   });
@@ -1405,7 +1410,7 @@ app.whenReady().then(async () => {
           message: t.status === "pending" ? "上次运行被中断（应用已关闭），这一条还没开始填写。需要时可重新发布。" : "上次运行被中断（应用已关闭），未完成填写。可重新发布，或打开发布页手动处理。",
           updatedAt: new Date().toISOString(),
         });
-    d.publishLog = repairTodayLog(d.publishLog, d.tasks, Date.now());
+    d.publishLog = dropDismissedLog(repairTodayLog(d.publishLog, d.tasks, Date.now()), d.tasks);
   });
   await pruneHistory();
   await envs.load();
