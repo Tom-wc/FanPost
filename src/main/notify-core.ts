@@ -41,6 +41,14 @@ export function pushNotification(
   return created;
 }
 
+export function dropTaskReminders(data: AppData, taskId: string): number {
+  const before = data.notifications.length;
+  data.notifications = data.notifications.filter(
+    (n) => !(n.taskId === taskId && (n.kind === "manual_required" || n.kind === "publish_failed")),
+  );
+  return before - data.notifications.length;
+}
+
 export function taskNotification(
   status: TaskStatus,
   platformName: string,

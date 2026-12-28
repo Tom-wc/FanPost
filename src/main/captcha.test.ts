@@ -20,6 +20,19 @@ test("verification url or frame counts even without overlay text", () => {
   assert.equal(isVerifyFrame("https://www.weibo.com/aj/static/editor.js"), false);
 });
 
+test("douyin page's always-present community security frame is not a captcha", () => {
+  const listener = "https://creator.douyin.com/community_security/v2/general_appeal/listener";
+  assert.equal(isVerifyFrame(listener), false);
+  assert.equal(isVerifyFrame("https://www.douyin.com/ucenter/security/storage-bridge/index.html"), false);
+  assert.equal(isCaptchaProbe({ dialog: "", frames: listener + " " + listener, href: "https://creator.douyin.com/creator-micro/content/manage" }), false);
+  assert.equal(isVerifyFrame("https://sec.douyin.com/index.html"), true);
+  assert.equal(isVerifyFrame("https://lf-rc1.yhgfb-cn-static.com/obj/rc-verifycenter/rmc-nocaptcha/1.0.0.54/index.html"), true);
+});
+
+test("probe only counts visible iframes with a real size", () => {
+  assert.match(CAPTCHA_PROBE_JS, /getBoundingClientRect\(\);return r\.width>0&&r\.height>0/);
+});
+
 test("overlay classes cover dialog, verify layer and popup containers", () => {
   for (const name of ["W_layer", "woo-modal", "passMod_dialog-container", "base-verify-bg", "nc_wrapper", "el-overlay", "captcha-box", "drawer-mask"]) {
     assert.equal(isOverlayClass(name), true, name);

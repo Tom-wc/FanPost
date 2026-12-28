@@ -30,6 +30,7 @@ import {
   LOGIN_PATROL_INTERVAL_MS,
   MANUAL_PATROL_LANES,
   MANUAL_PATROL_SAME_PLATFORM_GAP_MS,
+  dropTaskReminders,
   loginTransition,
   taskNotification,
 } from "./notify-core";
@@ -398,6 +399,7 @@ async function verifyTask(id: string, manual: boolean): Promise<{ ok: boolean; r
       auditPending.delete(id);
       if (recheck) return { ok: true };
       if (account.platform === "xiaohongshu") scheduleAuditRecheck(id);
+      let dropped = 0;
       await store.update((d) => {
         const t = d.tasks.find((x) => x.id === id);
         if (t)
@@ -407,7 +409,9 @@ async function verifyTask(id: string, manual: boolean): Promise<{ ok: boolean; r
             ...(/^https?:\/\//i.test(result.url) ? { publishedUrl: result.url } : {}),
             updatedAt: new Date().toISOString(),
           });
+        dropped = dropTaskReminders(d, id);
       });
+      if (dropped) win?.webContents.send("data:changed");
       await notifyTask(id);
       await pruneHistory();
     } else if (manual)
@@ -1276,6 +1280,8 @@ function ipc() {
       });
     };
     if (browsers?.hasView(account.id)) {
+      const type = data.drafts.find((x) => x.id === task.draftId)?.type || "video";
+      await browsers.returnToPublish(account, type);
       watch();
       void browsers.healImages(account).catch(() => 0);
       return store.update((d) => {
@@ -1328,6 +1334,7 @@ function ipc() {
           message: "发布成功（手动标记）",
           updatedAt: new Date().toISOString(),
         });
+      dropTaskReminders(d, id);
     });
     await pruneHistory();
     return store.get();

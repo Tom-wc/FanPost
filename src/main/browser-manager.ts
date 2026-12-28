@@ -21,6 +21,7 @@ import { readManagerText, verifyPublishedTitle, type VerifyResult } from "./brow
 import { assistedMessage, healZhihuImages, publishArticle } from "./browser/article";
 import { flows } from "./flow-runtime";
 import { autoSubmit } from "./browser/submit";
+import { isOffPublishPage } from "./browser/publish-page";
 import { applyProfile } from "./browser/fingerprint";
 import { accountPartition, type AccountEnvs } from "./account-envs";
 
@@ -279,6 +280,13 @@ export class BrowserManager {
 
   async preparePublish(account: Account, type: PublishDraft["type"]) {
     await this.openPublishPage(account, type);
+  }
+
+  async returnToPublish(account: Account, type: PublishDraft["type"]) {
+    const view = this.views.get(account.id);
+    if (!view || view.webContents.isDestroyed()) return;
+    if (!isOffPublishPage(account.platform, view.webContents.getURL())) return;
+    await view.webContents.loadURL(this.urlFor(account, "publish", type)).catch(ignoreAborted).catch(() => undefined);
   }
 
   private async openPublishPage(account: Account, type: PublishDraft["type"]) {

@@ -4,7 +4,7 @@ export const VERIFY_LAYER = /verify|captcha/i;
 
 const OVERLAY_CLASS = /modal|dialog|popup|layer|verify|captcha|mask|overlay|drawer|geetest|nc_wrapper|nc-container/i;
 const VERIFY_URL = /captcha|verify|security/i;
-const VERIFY_FRAME = /captcha|verify|geetest|sec/i;
+const VERIFY_FRAME = /captcha|verify|geetest|(?:^|[/.])sec(?:[/.?]|$)/i;
 const ORIGIN = /^[a-z]+:\/\/[^/]+/i;
 const MAX_BODY_CHARS = 8000;
 const MAX_TEXT_NODES = 30000;
@@ -32,7 +32,7 @@ const reg = (source: string, flags = "") => "new RegExp(" + JSON.stringify(sourc
 export const CAPTCHA_PROBE_JS =
   "(()=>{" +
   "const RE=" + reg(CAPTCHA_TEXT_SOURCE) + ";const CLS=" + reg(OVERLAY_CLASS.source, "i") + ";const FRAME=" + reg(VERIFY_FRAME.source, "i") + ";const URL=" + reg(VERIFY_URL.source, "i") + ";" +
-  "const vis=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';" +
+  "const vis=e=>{if(!e||!e.getClientRects().length||getComputedStyle(e).visibility==='hidden')return false;const r=e.getBoundingClientRect();return r.width>0&&r.height>0};" +
   "const frames=[...document.querySelectorAll('iframe')].filter(vis).map(f=>f.src||'').filter(s=>FRAME.test(s)).join(' ');" +
   "const href=location.href;const body=(document.body&&document.body.innerText||'').slice(0," + MAX_BODY_CHARS + ");" +
   "if(!RE.test(body)&&!frames&&!URL.test(href.replace(" + ORIGIN.toString() + ",'')))return{dialog:'',frames:'',href};" +

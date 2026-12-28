@@ -6,6 +6,7 @@ import {
   MAX_KEPT_NOTIFICATIONS,
   loginTransition,
   pushNotification,
+  dropTaskReminders,
   taskNotification,
   wantsSystemToast,
 } from "./notify-core.ts";
@@ -38,6 +39,16 @@ test("read notifications are kept when a new one with the same key arrives", () 
   data.notifications[0].read = true;
   pushNotification(data, input, "n2", "t2");
   assert.deepEqual(data.notifications.map((n) => n.id), ["n2", "n1"]);
+});
+
+test("confirming a task as published drops its earlier failure or pending reminders", () => {
+  const data = blank();
+  pushNotification(data, { level: "warning", kind: "manual_required", title: "自动发布没成功", message: "", accountId: "a1", taskId: "t1" }, "n1", "t1");
+  pushNotification(data, { level: "error", kind: "publish_failed", title: "发布失败", message: "", accountId: "a1", taskId: "t1" }, "n2", "t2");
+  pushNotification(data, { level: "warning", kind: "manual_required", title: "别的任务", message: "", accountId: "a1", taskId: "t2" }, "n3", "t3");
+  data.notifications[0].read = true;
+  assert.equal(dropTaskReminders(data, "t1"), 2);
+  assert.deepEqual(data.notifications.map((n) => n.id), ["n3"]);
 });
 
 test("notification list is capped", () => {
