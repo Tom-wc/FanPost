@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld("fanpost", {
   miaobiSaveStyles: (styles: unknown) => ipcRenderer.invoke("miaobi:save-styles", styles),
   miaobiGrab: (url: string) => ipcRenderer.invoke("miaobi:grab", url),
   miaobiRun: (input: unknown) => ipcRenderer.invoke("miaobi:run", input),
+  miaobiImageSlots: (input: unknown) => ipcRenderer.invoke("miaobi:image-slots", input),
   miaobiCancel: (requestId: string) => ipcRenderer.invoke("miaobi:cancel", requestId),
   onMiaobiDelta: (callback: (p: { requestId: string; delta: string }) => void) => {
     const listener = (_e: unknown, p: { requestId: string; delta: string }) => callback(p);

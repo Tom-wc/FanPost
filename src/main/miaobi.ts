@@ -3,8 +3,11 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { activeProvider, AI_ERRORS, providerReady } from "../shared/ai.ts";
 import { LENGTHS, miaobiMessages, parseArticle, parseStyles, REFERENCE_MAX, type MiaobiLength, type MiaobiMode, type MiaobiStyle } from "../shared/miaobi.ts";
+import { aiStyleText } from "../shared/hot-ai-image.ts";
+import { applyMiaobiPrompts, buildMiaobiImageMessages, miaobiImageSlots, parseMiaobiImagePrompts, type MiaobiImageSource } from "../shared/miaobi-images.ts";
+import type { ImageSlot } from "../shared/image-studio.ts";
 import { loadAiConfig } from "./ai";
-import { streamChat } from "./ai/client";
+import { completeChat, streamChat } from "./ai/client";
 import { grabMpArticle } from "./grab/mp-import";
 
 interface Deps {
@@ -14,7 +17,9 @@ interface Deps {
 
 const FILE = () => path.join(app.getPath("userData"), "miaobi-styles.json");
 const RUN_TIMEOUT_MS = 300_000;
+const PROMPT_TIMEOUT_MS = 60_000;
 const TOPIC_MAX = 200;
+const IMAGE_BODY_MAX = 20_000;
 const MODES: MiaobiMode[] = ["write", "remake", "humanize"];
 const running = new Map<string, AbortController>();
 
@@ -82,11 +87,35 @@ async function grabReference(deps: Deps, raw: unknown) {
   return { title: g.title, text: g.text, url: g.source.url };
 }
 
+function readImageSource(raw: unknown): MiaobiImageSource & { style: string } {
+  const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const styleIn = v.aiStyle && typeof v.aiStyle === "object" && !Array.isArray(v.aiStyle) ? (v.aiStyle as Record<string, unknown>) : {};
+  return {
+    title: str(v.title, TOPIC_MAX),
+    body: str(v.body, IMAGE_BODY_MAX),
+    topic: str(v.topic, TOPIC_MAX),
+    style: aiStyleText(styleIn.id, styleIn.custom),
+  };
+}
+
+async function imageSlots(deps: Deps, raw: unknown): Promise<ImageSlot[]> {
+  deps.assertLicensed();
+  const src = readImageSource(raw);
+  const fallback = miaobiImageSlots(src);
+  if (!fallback.length) return fallback;
+  const p = activeProvider(await loadAiConfig());
+  if (!p || !providerReady(p)) return fallback;
+  const result = await completeChat(p, buildMiaobiImageMessages(src, src.style), { timeoutMs: PROMPT_TIMEOUT_MS }).catch(() => undefined);
+  if (!result?.ok) return fallback;
+  return applyMiaobiPrompts(fallback, parseMiaobiImagePrompts(result.text, fallback.length));
+}
+
 export function registerMiaobi(deps: Deps) {
   ipcMain.handle("miaobi:styles", () => loadStyles());
   ipcMain.handle("miaobi:save-styles", (_e, raw: unknown) => saveStyles(raw));
   ipcMain.handle("miaobi:grab", (_e, url: unknown) => grabReference(deps, url));
   ipcMain.handle("miaobi:run", (_e, raw: unknown) => run(deps, raw));
+  ipcMain.handle("miaobi:image-slots", (_e, raw: unknown) => imageSlots(deps, raw));
   ipcMain.handle("miaobi:cancel", (_e, requestId: unknown) => {
     if (typeof requestId === "string") running.get(requestId)?.abort();
     return true;

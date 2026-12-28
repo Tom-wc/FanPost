@@ -14,6 +14,7 @@ import {
   mergeComments,
   normalizeLeadsSettings,
   parseCommentTime,
+  backfillPostedAt,
   pickReply,
   renderReply,
   replyBlockedReason,
@@ -261,6 +262,49 @@ test("带年份的日期原样解析，远古评论不会被当成今天", () =>
   const cn = parseCommentTime("2026年11月10日 10:33", NOW) as number;
   assert.equal(new Date(cn).getDate(), 10);
   assert.equal(new Date(cn).getHours(), 10);
+});
+
+test("微博私信只显示年月的「2024-06」按月底算，当月按现在算", () => {
+  const t = parseCommentTime("2024-06", NOW) as number;
+  assert.equal(new Date(t).getFullYear(), 2024);
+  assert.equal(new Date(t).getMonth() + 1, 6);
+  assert.equal(new Date(t).getDate(), 30);
+  assert.equal(new Date(t).getHours(), 23);
+  assert.equal(parseCommentTime("2026-11", NOW), NOW);
+  const cn = parseCommentTime("2025年2月", NOW) as number;
+  assert.equal(new Date(cn).getFullYear(), 2025);
+  assert.equal(new Date(cn).getMonth() + 1, 2);
+  assert.equal(new Date(cn).getDate(), 28);
+  assert.equal(parseCommentTime("2027-01", NOW), undefined);
+  assert.equal(parseCommentTime("2024-13", NOW), undefined);
+});
+
+test("现存私信只有时间文本没算出时间的，读盘时补算并去掉时间未知", () => {
+  const unknownDm = item({ id: "w1", kind: "dm", timeText: "2024-06", timeUnknown: true });
+  const fixed = backfillPostedAt(unknownDm, NOW);
+  assert.equal(fixed.timeUnknown, false);
+  assert.equal(new Date(fixed.postedAt as number).getFullYear(), 2024);
+  assert.equal(new Date(fixed.postedAt as number).getMonth() + 1, 6);
+  const fresh = item({ id: "d1", kind: "dm", postedAt: NOW - 3600000, timeText: "10:00", timeUnknown: false });
+  assert.equal(backfillPostedAt(fresh, NOW), fresh);
+  const noTime = item({ id: "n1", kind: "dm", timeUnknown: true });
+  assert.equal(backfillPostedAt(noTime, NOW), noTime);
+});
+
+test("抖音私信的「周四」「星期三」按最近过去的那个星期几算", () => {
+  assert.equal(new Date(NOW).getDay(), 3);
+  const same = parseCommentTime("周三", NOW) as number;
+  assert.equal(new Date(same).getDate(), 11);
+  assert.equal(new Date(same).getHours(), 0);
+  const thu = parseCommentTime("周四", NOW) as number;
+  assert.equal(new Date(thu).getMonth() + 1, 11);
+  assert.equal(new Date(thu).getDate(), 5);
+  assert.equal(new Date(parseCommentTime("周日", NOW) as number).getDate(), 8);
+  assert.equal(new Date(parseCommentTime("星期一", NOW) as number).getDate(), 9);
+  const withClock = parseCommentTime("周四 10:30", NOW) as number;
+  assert.equal(new Date(withClock).getDate(), 5);
+  assert.equal(new Date(withClock).getHours(), 10);
+  assert.equal(parseCommentTime("星期八", NOW), undefined);
 });
 
 test("只有月日、只有时刻的时间也能认出来", () => {

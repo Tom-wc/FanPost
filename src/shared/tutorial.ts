@@ -1,6 +1,6 @@
 export type TutorialTopic =
   | "start" | "accounts" | "compose" | "pick" | "launch" | "schedule" | "records" | "drafts" | "notify" | "settings" | "ai" | "env" | "mp"
-  | "growth" | "leads" | "hot" | "pack" | "addons" | "license" | "safety" | "lookup" | "verify" | "faq" | "disclaimer" | "miaobi" | "image";
+  | "growth" | "leads" | "hot" | "pack" | "addons" | "license" | "safety" | "lookup" | "verify" | "faq" | "disclaimer" | "miaobi" | "image" | "stock";
 
 export const TUTORIAL_SECTIONS: Record<TutorialTopic, string> = {
   start: "5 分钟上手：发一篇图文到 4 个平台",
@@ -18,6 +18,7 @@ export const TUTORIAL_SECTIONS: Record<TutorialTopic, string> = {
   mp: "操作 9：公众号文章",
   miaobi: "妙笔：写文章",
   image: "AI 生图",
+  stock: "操作 8d：照片图库（Pixabay Key）",
   growth: "操作 10：增长工具",
   leads: "操作 10a：评论 · 私信工作台",
   hot: "操作 10b：热点创作（插件）",

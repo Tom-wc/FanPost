@@ -165,7 +165,7 @@ export function MpRichEditor({ html, onChange, onCover, autoSlots }: Props) {
       <ImageStudio
         open={studioOpen}
         onClose={() => setStudioOpen(false)}
-        onInsert={(files) => insertFiles(files, "已在光标处插入 " + files.length + " 张 AI 配图")}
+        onInsert={(files) => insertFiles(files, "已在光标处插入 " + files.length + " 张 AI 生图")}
         onCover={onCover}
         initialSlots={autoSlots}
       />

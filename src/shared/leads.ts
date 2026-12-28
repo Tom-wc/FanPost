@@ -246,6 +246,7 @@ function looseNumber(text: string): number | undefined {
 
 const DAY = 86400000;
 const MIN_TIME = Date.UTC(2005, 0, 1);
+const WEEKDAY: Record<string, number> = { 日: 0, 天: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6 };
 
 /** 构造本地时间戳，顺手挡掉 2 月 31 日这类脏数据 */
 function stamp(y: number, mo: number, d: number, h = 0, mi = 0, s = 0, now: number): number | undefined {
@@ -260,8 +261,8 @@ function stamp(y: number, mo: number, d: number, h = 0, mi = 0, s = 0, now: numb
 
 /**
  * 解析平台上的时间文本。认得这些：
- * 刚刚 / 3分钟前 / 2小时前 / 5天前 / 一周前 / 3个月前 / 昨天 10:20 / 前天
- * 2024-10-02 / 2026年11月10日 10:33 / 11-10 10:34 / 10月30日 / 10:34
+ * 刚刚 / 3分钟前 / 2小时前 / 5天前 / 一周前 / 3个月前 / 昨天 10:20 / 前天 / 周四 / 星期三
+ * 2024-10-02 / 2026年11月10日 10:33 / 2024-06 / 2024年6月 / 11-10 10:34 / 10月30日 / 10:34
  * 13 位毫秒 / 10 位秒时间戳
  * 认不出来返回 undefined（调用方按「时间未知」处理，不会当成远古评论丢掉）
  */
@@ -288,6 +289,15 @@ export function parseCommentTime(raw: string | undefined, now = Date.now()): num
   // 绝对日期，带年份
   let m = text.match(/^(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*日?(?:[\sT]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
   if (m) return stamp(+m[1], +m[2], +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0), now);
+
+  // 只有年月（微博私信的老会话显示成「2024-06」）：按这个月最后一天算，当月直接按现在
+  m = text.match(/^(\d{4})\s*[-/.年]\s*(\d{1,2})\s*月?$/);
+  if (m) {
+    const y = +m[1];
+    const mo = +m[2];
+    if (stamp(y, mo, 1, 0, 0, 0, now) === undefined) return undefined;
+    return Math.min(now, new Date(y, mo, 1).getTime() - 1);
+  }
 
   // 相对时间
   const rel = text.match(/^(\d{1,4}|[零〇一二三四五六七八九十两]{1,4})\s*(秒|秒钟|分钟|分|小时|钟头|天|日|周|星期|个?月|年)\s*(前|以前|ago)?$/i);
@@ -323,6 +333,16 @@ export function parseCommentTime(raw: string | undefined, now = Date.now()): num
 
   if (/^(刚刚|刚才|just now|now)$/i.test(text)) return now;
 
+  // 星期几（抖音私信显示「周四」「星期三」），按最近过去的那天算
+  const wk = text.match(/^(?:星期|周|礼拜)([一二三四五六日天])(?:\s*(\d{1,2}):(\d{1,2}))?$/);
+  if (wk) {
+    const target = WEEKDAY[wk[1]];
+    const day = new Date(now);
+    day.setHours(0, 0, 0, 0);
+    day.setDate(day.getDate() - ((day.getDay() - target + 7) % 7));
+    return stamp(day.getFullYear(), day.getMonth() + 1, day.getDate(), +(wk[2] || 0), +(wk[3] || 0), 0, now);
+  }
+
   // 不带年份的月-日（有的平台跨年只显示月日，晚于今天就按去年算）
   m = text.match(/^(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*日?(?:\s*(\d{1,2}):(\d{2}))?/);
   if (m) {
@@ -348,6 +368,14 @@ export function parseCommentTime(raw: string | undefined, now = Date.now()): num
   }
 
   return undefined;
+}
+
+/** 老数据只留了时间文本没算出时间的（比如刚适配的「2024-06」），读出来时补算一次 */
+export function backfillPostedAt(item: CommentItem, now = Date.now()): CommentItem {
+  if (typeof item.postedAt === "number" && item.postedAt > 0 && !item.timeUnknown) return item;
+  const postedAt = item.timeText ? parseCommentTime(item.timeText, now) : undefined;
+  if (postedAt === undefined) return item;
+  return { ...item, postedAt, timeUnknown: false };
 }
 
 /** 窗口对应的最早时间；undefined = 不限 */

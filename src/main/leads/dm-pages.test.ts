@@ -43,7 +43,43 @@ test("系统通知类会话被认出来、正常用户不算", () => {
   assert.equal(isSystemDm(""), true);
   assert.equal(isSystemDm("小王"), false);
   assert.equal(isSystemDm("MSI微星显卡官方账号"), false);
-  assert.equal(isSystemDm("知乎汽车"), false);
+  assert.equal(isSystemDm("大导演张子恒"), false);
+});
+
+test("各平台官方号、系统通知和营销号的私信会话会被规避", () => {
+  for (const name of [
+    "钱包通知",
+    "留言板",
+    "超话社区",
+    "粉丝红包",
+    "微博安全中心",
+    "微博管理员",
+    "微博视频",
+    "微博视频号",
+    "微博珠宝臻选",
+    "微博开新年",
+    "新浪新闻",
+    "哔哩哔哩大会员",
+    "哔哩哔哩会员购",
+    "哔哩哔哩英雄联盟赛事",
+    "知乎汽车",
+    "知乎视频",
+    "知乎家居",
+    "知乎小伙伴",
+    "知乎管理员",
+    "知乎小管家",
+    "抖音安全中心",
+    "小红书成长助手",
+    "薯队长",
+    "微信团队",
+    "视频号团队",
+    "头条小助手",
+  ]) {
+    assert.equal(isSystemDm(name), true, name);
+  }
+  for (const name of ["知乎用户", "知乎用户12345", "小红书用户", "微博用户_8899", "微信用户", "用户已注销"]) {
+    assert.equal(isSystemDm(name), false, name);
+  }
 });
 
 test("小红书只收单聊、B站只收最外层会话行", () => {

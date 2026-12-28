@@ -29,12 +29,41 @@ const SYSTEM_DM_NAMES = [
   "抖音客服",
   "官方客服",
   "消息助手",
+  "留言板",
+  "超话社区",
+  "粉丝红包",
+  "薯队长",
 ];
+
+const SYSTEM_DM_PREFIXES = [
+  "微博",
+  "新浪",
+  "知乎",
+  "哔哩哔哩",
+  "bilibili",
+  "抖音",
+  "小红书",
+  "快手",
+  "今日头条",
+  "头条",
+  "百家号",
+  "视频号",
+  "微信",
+  "西瓜视频",
+  "懂车帝",
+];
+
+const SYSTEM_DM_SUFFIXES = ["通知", "小助手", "客服", "管理员", "小管家", "安全中心"];
+
+const DEFAULT_USER_RE = /^(微博|新浪|知乎|哔哩哔哩|bilibili|抖音|小红书|快手|今日头条|头条|百家号|视频号|微信|西瓜视频|懂车帝)\s*用户\s*[\d_]*$/i;
 
 export function isSystemDm(author: string): boolean {
   const name = (author || "").trim();
   if (!name) return true;
-  return SYSTEM_DM_NAMES.some((n) => name === n || name.startsWith(n + " "));
+  if (DEFAULT_USER_RE.test(name)) return false;
+  if (SYSTEM_DM_NAMES.some((n) => name === n || name.startsWith(n + " "))) return true;
+  if (SYSTEM_DM_PREFIXES.some((p) => name.startsWith(p))) return true;
+  return SYSTEM_DM_SUFFIXES.some((s) => name.endsWith(s));
 }
 
 const DOUYIN_DM_EXTRACT = `(() => {

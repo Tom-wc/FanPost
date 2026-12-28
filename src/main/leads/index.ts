@@ -5,6 +5,7 @@ import type { Account, Platform } from "../../shared/types";
 import {
   accountDisplayName,
   applyScanWindow,
+  backfillPostedAt,
   classifyIntent,
   commentKey,
   withAccountNames,
@@ -84,10 +85,14 @@ async function load(): Promise<LeadsFile> {
     parsed = undefined;
   }
   const obj = (parsed && typeof parsed === "object" ? parsed : {}) as Record<string, unknown>;
+  const now = Date.now();
   cache = {
     settings: normalizeLeadsSettings(obj.settings),
     comments: Array.isArray(obj.comments)
-      ? (obj.comments as CommentItem[]).filter((c) => c && c.id).map((c) => ({ ...c, kind: itemKind(c) }))
+      ? (obj.comments as CommentItem[])
+          .filter((c) => c && c.id)
+          .map((c) => backfillPostedAt({ ...c, kind: itemKind(c) }, now))
+          .filter((c) => !(itemKind(c) === "dm" && isSystemDm(c.author || "")))
       : [],
     budgets: (obj.budgets && typeof obj.budgets === "object" ? obj.budgets : {}) as Record<string, Budget>,
     // 老数据没有这个字段，读出来是空表，配额从今天重新记，不会误挡

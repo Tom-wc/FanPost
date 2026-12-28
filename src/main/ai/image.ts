@@ -4,6 +4,7 @@ import path from "node:path";
 import { sameEndpoint } from "../../shared/ai.ts";
 import { IMAGE_SLOT_MAX, parseImageSize } from "../../shared/image-studio.ts";
 import { newGrabDir, saveDataImage } from "../grab/images";
+import { fetchImage } from "../grab/fetch";
 import {
   activeImageProvider,
   imageProviderReady,
@@ -157,17 +158,9 @@ export function registerImageAi() {
   });
 
   ipcMain.handle("ai:image-generate-batch", async (_e, raw: unknown) => {
-    const started = Date.now();
     const { slots, error } = readSlots(isRecord(raw) ? raw.slots : raw);
     if (!slots) return { ok: false, results: [], ms: 0, error };
-    const provider = activeImageProvider(await load());
-    if (!provider) return { ok: false, results: [], ms: 0, error: "还没添加生图模型，到「设置 → 功能设置 → 生图模型」里加一个" };
-    if (!imageProviderReady(provider)) return { ok: false, results: [], ms: 0, error: "当前生图模型缺少 API Key 或模型名" };
-    const results = await mapLimited(slots, BATCH_CONCURRENCY, async (slot) => {
-      const r = await generateImage(provider, slot.prompt, { n: 1, size: slot.size });
-      return { ok: r.ok, images: r.images, prompt: slot.prompt, size: slot.size || "", ms: r.ms, error: r.error };
-    });
-    return { ok: results.some((r) => r.ok), results, ms: Date.now() - started, model: provider.model };
+    return runImageBatch(slots);
   });
 
   ipcMain.handle("ai:image-save-file", async (_e, raw: unknown) => {
@@ -200,6 +193,37 @@ export function registerImageAi() {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
   });
+}
+
+export interface ImageBatchResult {
+  ok: boolean;
+  results: Array<{ ok: boolean; images: string[]; prompt: string; size: string; ms: number; error?: string }>;
+  ms: number;
+  model?: string;
+  error?: string;
+}
+
+export async function runImageBatch(slots: BatchSlot[]): Promise<ImageBatchResult> {
+  const started = Date.now();
+  const provider = activeImageProvider(await load());
+  if (!provider) return { ok: false, results: [], ms: 0, error: "还没添加生图模型，到「设置 → 功能设置 → 生图模型」里加一个" };
+  if (!imageProviderReady(provider)) return { ok: false, results: [], ms: 0, error: "当前生图模型缺少 API Key 或模型名" };
+  const results = await mapLimited(slots, BATCH_CONCURRENCY, async (slot) => {
+    const r = await generateImage(provider, slot.prompt, { n: 1, size: slot.size });
+    return { ok: r.ok, images: r.images, prompt: slot.prompt, size: slot.size || "", ms: r.ms, error: r.error };
+  });
+  return { ok: results.some((r) => r.ok), results, ms: Date.now() - started, model: provider.model };
+}
+
+export async function saveImageDataUrl(data: string, dir: string, index: number): Promise<string> {
+  if (/^https?:\/\//i.test(data)) {
+    const fetched = await fetchImage(data, "").catch(() => undefined);
+    if (!fetched) return "";
+    return (await saveDataImage(fetched.bytes, dir, index)) || "";
+  }
+  const { bytes } = decodeImageData(data);
+  if (!bytes) return "";
+  return (await saveDataImage(bytes, dir, index)) || "";
 }
 
 export const loadImageConfig = () => load();

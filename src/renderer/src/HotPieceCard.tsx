@@ -1,4 +1,4 @@
-import { Alert, Button, Checkbox, Input, Popover, Space, Tag, Tooltip } from "antd";
+import { Alert, Button, Checkbox, Input, Space, Tag, Tooltip } from "antd";
 import { PlayCircleOutlined } from "@ant-design/icons";
 import type { Account } from "../../shared/types";
 import { accountLabel } from "../../shared/accounts";
@@ -6,8 +6,10 @@ import { supportsType } from "../../shared/platform-rules";
 import type { GenKind } from "../../shared/hot-kind";
 import { PlatformLogo } from "./PlatformLogo";
 import { ThumbRow } from "./HotPreview";
-import { GenStockKeys } from "./GenStockKeys";
-import type { HotMedia, HotPiece } from "./useHotMedia";
+import type { AiStylePref } from "./ai-style";
+import type { CardMode, HotMedia, HotPiece } from "./useHotMedia";
+
+const CARD_BTN_STYLE = { width: 112 };
 
 interface HotPieceCardProps {
   piece: HotPiece;
@@ -17,10 +19,11 @@ interface HotPieceCardProps {
   kept: boolean;
   showCards: boolean;
   photoKey: boolean;
+  imageReady: boolean;
+  aiStyle: AiStylePref;
   media: HotMedia;
   onKeep: (on: boolean) => void;
   onEdit: (patch: Partial<Pick<HotPiece, "title" | "description">>) => void;
-  onPhotoKey: (ready: boolean) => void;
 }
 
 function FilmRow({ piece: p, index: i, media }: Pick<HotPieceCardProps, "piece" | "index" | "media">) {
@@ -38,24 +41,42 @@ function FilmRow({ piece: p, index: i, media }: Pick<HotPieceCardProps, "piece" 
   );
 }
 
-function CardsRow({ index: i, photoKey, media, onPhotoKey }: Pick<HotPieceCardProps, "index" | "photoKey" | "media" | "onPhotoKey">) {
-  const { cards, cardBusy, busyPhotos } = media;
+function CardsRow({ index: i, photoKey, imageReady, aiStyle, media }: Pick<HotPieceCardProps, "index" | "photoKey" | "imageReady" | "aiStyle" | "media">) {
+  const { cards, cardBusy, busyMode, busyFresh } = media;
   const nextStyle = cards[i] ? cards[i].style + 1 : i;
+  const mode = cards[i]?.mode;
+  const blocked = cardBusy >= 0;
+  const busyHere = cardBusy === i;
+  const switching = (m: CardMode) => busyHere && busyMode === m && mode !== m && !busyFresh;
+  const regenerating = busyHere && (mode === "ai" ? busyFresh : busyMode === mode);
+  const label = mode === "ai" ? "AI 生图卡片" : mode === "photo" ? "照片卡片" : "文字卡片";
+  const regen = () => {
+    if (!cards[i]) return;
+    if (mode === "ai") void media.makeCards(i, cards[i].style, "ai", aiStyle, true);
+    else void media.makeCards(i, nextStyle, mode === "photo" ? "photo" : "text", aiStyle);
+  };
   return (
     <div className="hot-cards">
       <div className="hot-cards-head">
-        <span className="muted">配图二选一：文字卡片（本地）、照片卡片（Pixabay 免费图库，按内容配图）。点缩略图看大图</span>
+        <span className="muted">配图三选一：文字卡片（本地）、照片卡片（Pixabay 免费图库）、AI 生图（用「设置 → 功能设置 → 生图模型」里绑定的模型按内容画）。「重新生成」按当前的配图方式再来一组。点缩略图看大图</span>
         <Space size={4}>
-          <Button size="small" loading={cardBusy === i && !busyPhotos} disabled={cardBusy >= 0 && cardBusy !== i} onClick={() => void media.makeCards(i, nextStyle, false)}>{cards[i] && !cards[i].photos ? "换个配色" : "文字卡片"}</Button>
-          <Tooltip title={photoKey ? "按每张卡片的内容，从 Pixabay 免费图库搜相关照片做底图，可商用" : "先点右边「填 Key」，填 Pixabay 的免费 Key"}>
-            <Button size="small" loading={cardBusy === i && busyPhotos} disabled={!photoKey || (cardBusy >= 0 && cardBusy !== i)} onClick={() => void media.makeCards(i, nextStyle, true)}>{cards[i]?.photos ? "换个配色" : "照片卡片"}</Button>
+          <Tooltip title={mode === "text" ? "当前就是文字卡片" : "本地把标题和要点排成文字卡片，不用联网"}>
+            <Button size="small" type={mode === "text" ? "primary" : "default"} style={CARD_BTN_STYLE} loading={switching("text")} disabled={blocked || mode === "text"} onClick={() => void media.makeCards(i, nextStyle, "text", aiStyle)}>文字卡片</Button>
           </Tooltip>
-          <Popover trigger="click" placement="bottomRight" content={<div className="hot-stock-keys"><GenStockKeys onReady={onPhotoKey} /></div>}>
-            <Button size="small" type="link">{photoKey ? "改 Key" : "填 Key"}</Button>
-          </Popover>
+          <Tooltip title={photoKey ? (mode === "photo" ? "当前就是照片卡片" : "按每张卡片的内容，从 Pixabay 免费图库搜相关照片做底图，可商用") : "先到「设置 → 功能设置 → 图库」填 Pixabay 的免费 Key"}>
+            <Button size="small" type={mode === "photo" ? "primary" : "default"} style={CARD_BTN_STYLE} loading={switching("photo")} disabled={!photoKey || blocked || mode === "photo"} onClick={() => void media.makeCards(i, nextStyle, "photo", aiStyle)}>照片卡片</Button>
+          </Tooltip>
+          <Tooltip title={imageReady ? (mode === "ai" ? "当前就是 AI 生图" : "用「设置 → 功能设置 → 生图模型」里绑定的模型，按每张卡片的内容和上面的 AI 生图风格生成底图；本地模型较慢，每张要等 1–3 分钟") : "先到「设置 → 功能设置 → 生图模型」绑定生图模型"}>
+            <Button size="small" type={mode === "ai" ? "primary" : "default"} style={CARD_BTN_STYLE} loading={switching("ai")} disabled={!imageReady || blocked || mode === "ai"} onClick={() => void media.makeCards(i, nextStyle, "ai", aiStyle)}>AI 生图</Button>
+          </Tooltip>
+          {cards[i] && (
+            <Tooltip title={mode === "ai" ? "按当前 AI 生图风格和内容重新画一组图" : mode === "photo" ? "按每张卡片的内容重新搜一组照片，换个卡片配色" : "换一套卡片配色重新排"}>
+              <Button size="small" type="link" style={CARD_BTN_STYLE} loading={regenerating} disabled={blocked} onClick={regen}>重新生成</Button>
+            </Tooltip>
+          )}
         </Space>
       </div>
-      {cards[i] ? <ThumbRow files={cards[i].files} thumbs={cards[i].thumbs} label={cards[i].photos ? "照片卡片" : "文字卡片"} /> : null}
+      {cards[i] ? <ThumbRow files={cards[i].files} thumbs={cards[i].thumbs} label={label} /> : null}
     </div>
   );
 }

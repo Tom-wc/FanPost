@@ -3,6 +3,7 @@ import { Alert, Button, Input, Segmented, Select, Switch, Tag, message } from "a
 import { BulbOutlined, EditOutlined, StopOutlined } from "@ant-design/icons";
 import { articleHtml, LENGTHS, type MiaobiArticle, type MiaobiLength, type MiaobiMode } from "../../shared/miaobi";
 import { miaobiImageSlots } from "../../shared/miaobi-images";
+import { aiStyleText, HOT_AI_STYLES } from "../../shared/hot-ai-image";
 import type { ImageSlot } from "../../shared/image-studio";
 import { machineTone, type ToneReport } from "../../shared/miaobi-tone";
 import { BLANK_MP, type MpDraft, type MpDraftInput } from "../../shared/mp-drafts";
@@ -10,6 +11,7 @@ import type { ContentSource } from "../../shared/copy-check";
 import { MiaobiIdeas } from "./MiaobiIdeas";
 import { MiaobiStylePicker } from "./MiaobiStyles";
 import { miaobiErrText, useMiaobiRun } from "./useMiaobiRun";
+import { useAiStyle } from "./ai-style";
 import { HelpLink } from "./Tutorial";
 
 interface MiaobiPanelProps {
@@ -51,6 +53,8 @@ export function MiaobiPanel({ drafts, onCreated }: MiaobiPanelProps) {
   const [styleId, setStyleId] = useState("");
   const [ideas, setIdeas] = useState(false);
   const [withImages, setWithImages] = useState(true);
+  const [aiStyle, changeAiStyle] = useAiStyle();
+  const [preparing, setPreparing] = useState(false);
   const { live, running, error, setError, run, stop } = useMiaobiRun();
 
   const grab = async () => {
@@ -67,12 +71,28 @@ export function MiaobiPanel({ drafts, onCreated }: MiaobiPanelProps) {
     }
   };
 
+  const slotsFor = async (article: MiaobiArticle): Promise<ImageSlot[]> => {
+    try {
+      return await window.fanpost.miaobiImageSlots({ title: article.title, body: article.body, topic, aiStyle });
+    } catch {
+      return miaobiImageSlots({ title: article.title, body: article.body, topic, style: aiStyleText(aiStyle.id, aiStyle.custom) });
+    }
+  };
+
   const start = async () => {
     const article = await run({ mode, topic, length, styleId, reference });
     if (!article) return;
     const tone = TONE_TEXT[machineTone(article.text).level].text;
     const note = mode === "humanize" ? "原文没动，改好的存成了新文章" : "已存成新文章";
-    const slots = withImages ? miaobiImageSlots({ title: article.title, body: article.body, topic }) : [];
+    let slots: ImageSlot[] = [];
+    if (withImages) {
+      setPreparing(true);
+      try {
+        slots = await slotsFor(article);
+      } finally {
+        setPreparing(false);
+      }
+    }
     const imageTip = slots.length ? "，已按文章准备好 " + slots.length + " 张配图提示词" : "";
     await onCreated(toInput(article, mode === "remake" ? source : undefined), note + "（" + tone + "）" + imageTip + "，接着排版、配封面，再存到公众号", slots);
   };
@@ -118,10 +138,17 @@ export function MiaobiPanel({ drafts, onCreated }: MiaobiPanelProps) {
         {mode !== "humanize" && (
           <div><label className="miaobi-label">篇幅</label><Segmented value={length} onChange={(v) => setLength(v as MiaobiLength)} options={(Object.keys(LENGTHS) as MiaobiLength[]).map((k) => ({ value: k, label: LENGTHS[k].label + " " + LENGTHS[k].min + "–" + LENGTHS[k].max + " 字" }))} /></div>
         )}
+        <div>
+          <label className="miaobi-label">配图风格</label>
+          <div className="miaobi-ai">
+            <Select size="small" value={aiStyle.id} disabled={!withImages} style={{ width: 112 }} options={HOT_AI_STYLES.map((s) => ({ value: s.id, label: s.label }))} onChange={(id) => changeAiStyle({ id })} />
+            {aiStyle.id === "custom" && <Input size="small" disabled={!withImages} style={{ width: 220 }} maxLength={60} placeholder="写你想要的风格，例如：水墨国风、胶片质感、赛博朋克" value={aiStyle.custom} onChange={(e) => changeAiStyle({ custom: e.target.value })} />}
+          </div>
+        </div>
       </div>
       <div className="miaobi-actions">
-        {running ? <Button danger icon={<StopOutlined />} onClick={stop}>停止</Button> : <Button type="primary" size="large" icon={<EditOutlined />} disabled={!ready} onClick={() => void start()}>开始写</Button>}
-        <span className="miaobi-image-opt"><Switch size="small" checked={withImages} onChange={setWithImages} aria-label="写完自动准备配图" /><span>写完自动准备配图（封面 + 小标题配图，打开编辑器后可直接生成）</span></span>
+        {running ? <Button danger icon={<StopOutlined />} onClick={stop}>停止</Button> : <Button type="primary" size="large" icon={<EditOutlined />} loading={preparing} disabled={!ready} onClick={() => void start()}>{preparing ? "正在准备配图…" : "开始写"}</Button>}
+        <span className="miaobi-image-opt"><Switch size="small" checked={withImages} onChange={setWithImages} aria-label="写完自动准备配图" /><span>写完自动准备配图（封面 + 小标题配图，按文章写好画面描述，打开编辑器后可直接生成）</span></span>
         <span className="muted">用「设置 → 模型」里选中的模型来写，写完自动存成新文章并打开编辑器。</span>
       </div>
       {error && <Alert type="error" showIcon message={error} />}

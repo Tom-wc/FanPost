@@ -1103,8 +1103,7 @@ button.stat:focus-visible { outline: 2px solid var(--accent); outline-offset: -2
 .gen-inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; }
 .gen-note { font-size: 12px; }
 .gen-stock { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px dashed var(--line, #d9d9d9); border-radius: 8px; }
-.hot-stock-keys { width: min(360px, 80vw); }
-.hot-stock-keys .gen-stock { border: 0; padding: 0; }
+.settings-card .gen-stock { border: 0; padding: 0; }
 .draft-video { width: 100%; max-height: 62vh; border-radius: var(--r-sm); border: 1px solid var(--line); background: #000; display: block; }
 .draft-video-tip { margin-top: 8px; font-size: 12px; }
 .growth-locked { padding: 24px; }
@@ -1524,6 +1523,7 @@ button.stat:focus-visible { outline: 2px solid var(--accent); outline-offset: -2
 .miaobi-row .ant-input { flex: 1; }
 .miaobi-options { display: flex; flex-wrap: wrap; gap: 16px 24px; }
 .miaobi-style .ant-select { min-width: 200px; }
+.miaobi-ai { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .miaobi-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .miaobi-image-opt { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
 .miaobi-live { margin: 0; max-height: 420px; overflow: auto; padding: 12px 14px; border-radius: var(--r-sm); background: var(--sink); font-family: inherit; font-size: 14px; line-height: 1.8; white-space: pre-wrap; word-break: break-word; }

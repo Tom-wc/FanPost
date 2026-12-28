@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Alert, Button, Checkbox, Empty, Input, Modal, Popconfirm, Segmented, message } from "antd";
+import { Alert, Button, Checkbox, Empty, Input, Modal, Popconfirm, Segmented, Select, message } from "antd";
 import { CheckCircleFilled, CloseCircleFilled, FireOutlined, PictureOutlined, RobotOutlined, SendOutlined, VideoCameraOutlined } from "@ant-design/icons";
 import type { AppData } from "../../shared/types";
 import { platformMap } from "../../shared/platforms";
@@ -17,6 +17,8 @@ import { HotRadar } from "./HotRadar";
 import { HotAccountPicker } from "./HotAccountPicker";
 import { HotPieceCard } from "./HotPieceCard";
 import { useHotMedia, type HotPiece } from "./useHotMedia";
+import { useAiStyle } from "./ai-style";
+import { HOT_AI_STYLES } from "../../shared/hot-ai-image";
 import { countsText, saveHotDrafts, showSavedModal } from "./hot-save";
 
 interface GenResult {
@@ -61,6 +63,13 @@ export function HotPage({ data, setData, active, guard, onGoDrafts }: HotPagePro
   const [ownImages, setOwnImages] = useState<string[]>([]);
   const [ownVideo, setOwnVideo] = useState<string>();
   const [photoKey, setPhotoKey] = useFlag(() => window.fanpost.genStockKeys().then((k) => k.pixabay));
+  const [imageReady, setImageReady] = useFlag(() => window.fanpost.getImageConfig().then((c) => c.ready));
+  useEffect(() => {
+    if (!active) return;
+    void window.fanpost.genStockKeys().then((k) => setPhotoKey(k.pixabay)).catch(() => setPhotoKey(false));
+    void window.fanpost.getImageConfig().then((c) => setImageReady(c.ready)).catch(() => setImageReady(false));
+  }, [active]);
+  const [aiStyle, changeAiStyle] = useAiStyle();
   const [voiceCloud] = useFlag(() => window.fanpost.genVoiceConfig().then((c) => c.engine === "cloud" && c.ready));
   const accounts = useMemo(() => data.accounts.filter((a) => platformMap[a.platform]),[data.accounts]);
   const online = accounts.filter((a) => a.loginStatus === "logged_in");
@@ -221,6 +230,16 @@ export function HotPage({ data, setData, active, guard, onGoDrafts }: HotPagePro
                 <span className="muted">{voiceCloud ? "用设置里选好的云端配音，正文当口播稿，窄窄一条压在画面下方" : "用系统离线中文语音，正文当口播稿，窄窄一条压在画面下方；想更像人可以到 设置 → 配音 换云端"}</span>
               </div>
             )}
+            {kind !== "video" && (
+              <div className="hot-voice">
+                <span className="muted">AI 生图风格</span>
+                <Select size="small" value={aiStyle.id} style={{ width: 112 }} options={HOT_AI_STYLES.map((s) => ({ value: s.id, label: s.label }))} onChange={(id) => changeAiStyle({ id })} />
+                {aiStyle.id === "custom" && (
+                  <Input size="small" style={{ flex: 1, minWidth: 180 }} maxLength={60} placeholder="写你想要的风格，例如：水墨国风、胶片质感、赛博朋克" value={aiStyle.custom} onChange={(e) => changeAiStyle({ custom: e.target.value })} />
+                )}
+                <span className="muted">只用于下面卡片里的「AI 生图」</span>
+              </div>
+            )}
           </div>
 
           <HotAccountPicker online={online} kind={kind} picked={picked} setPicked={setPicked} hasProfile={(id) => !!profileOf(id)?.niche} />
@@ -248,7 +267,8 @@ export function HotPage({ data, setData, active, guard, onGoDrafts }: HotPagePro
                   kept={keep[i]}
                   showCards={!(mode === "own" && ownImages.length)}
                   photoKey={photoKey}
-                  onPhotoKey={setPhotoKey}
+                  imageReady={imageReady}
+                  aiStyle={aiStyle}
                   media={media}
                   onKeep={(on) => setKeep((k) => k.map((x, j) => (j === i ? on : x)))}
                   onEdit={(patch) => editPiece(i, patch)}

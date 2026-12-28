@@ -59,6 +59,7 @@ declare global {
       miaobiSaveStyles(styles: MiaobiStyle[]): Promise<MiaobiStyle[]>;
       miaobiGrab(url: string): Promise<{ title: string; text: string; url: string }>;
       miaobiRun(input: { requestId: string; mode: MiaobiMode; topic: string; length: MiaobiLength; styleId?: string; reference?: string }): Promise<{ ok: true; article: MiaobiArticle; model: string } | { ok: false; error: string }>;
+      miaobiImageSlots(input: { title: string; body: string; topic?: string; aiStyle?: { id: string; custom?: string } }): Promise<ImageSlot[]>;
       miaobiCancel(requestId: string): Promise<boolean>;
       onMiaobiDelta(callback: (p: { requestId: string; delta: string }) => void): () => void;
       mpRemove(id: string): Promise<AppData>;
@@ -170,7 +171,7 @@ declare global {
       hotCommentTopics(accountId: string): Promise<{ comments: number; topics: Array<{ title: string; angle: string; why: string; count: number }> }>;
       hotRecord(list: Array<{ accountId: string; title: string; topic: string }>): Promise<number>;
       hotVideo(input: { accountId: string; title: string; body: string; style?: number; voice?: string; voiceEngine?: "system" | "cloud" }): Promise<{ file: string; cover: string }>;
-      hotCards(input: { accountId: string; title: string; body: string; style?: number; photos?: boolean | "auto" }): Promise<string[]>;
+      hotCards(input: { accountId: string; title: string; body: string; style?: number; photos?: boolean | "auto" | "ai"; fresh?: boolean; aiStyle?: { id: string; custom?: string } }): Promise<string[]>;
       hotSuggest(accountId: string): Promise<Array<{ title: string; source: string; heat: number; angle: string; why: string }>>;
       cancelAi(requestId: string): Promise<boolean>;
       onAiDelta(callback: (p: { requestId: string; delta: string }) => void): () => void;

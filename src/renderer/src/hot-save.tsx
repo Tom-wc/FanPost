@@ -76,6 +76,10 @@ export function showSavedModal(c: SaveCounts, voiceOn: boolean, onGoDrafts: (typ
       </div>
     ),
     okText: c.images ? "去图文草稿箱" : "去视频草稿箱",
+    cancelText: "关闭",
+    okCancel: true,
+    closable: true,
+    maskClosable: true,
     onOk: () => onGoDrafts(c.images ? "image_text" : "video"),
   });
 }

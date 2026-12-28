@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Account } from "../../shared/types";
 import type { HotVideo } from "./HotPreview";
 import { showError } from "./hot-error";
+import type { AiStylePref } from "./ai-style";
 
 export interface HotPiece {
   accountId: string;
@@ -12,9 +13,11 @@ export interface HotPiece {
   error?: string;
 }
 
+export type CardMode = "text" | "photo" | "ai";
+
 export interface CardSet {
   style: number;
-  photos: boolean;
+  mode: CardMode;
   files: string[];
   thumbs: string[];
 }
@@ -32,7 +35,8 @@ export function useHotMedia(edits: HotPiece[], accounts: Account[], voiceOn: boo
   const [videoBusy, setVideoBusy] = useState(-1);
   const [watching, setWatching] = useState(-1);
   const [cardBusy, setCardBusy] = useState(-1);
-  const [busyPhotos, setBusyPhotos] = useState(false);
+  const [busyMode, setBusyMode] = useState<CardMode | "">("");
+  const [busyFresh, setBusyFresh] = useState(false);
   const dropMedia = (i: number) => {
     setCards((c) => without(c, i));
     setVideos((c) => without(c, i));
@@ -68,23 +72,27 @@ export function useHotMedia(edits: HotPiece[], accounts: Account[], voiceOn: boo
     }
   };
 
-  const makeCards = async (i: number, style: number, photos: boolean) => {
+  const makeCards = async (i: number, style: number, mode: CardMode, aiStyle: AiStylePref, fresh = false) => {
     const p = edits[i];
     if (!p || p.error) return;
     setCardBusy(i);
-    setBusyPhotos(photos);
+    setBusyMode(mode);
+    setBusyFresh(fresh);
     try {
-      const files = await window.fanpost.hotCards({ accountId: p.accountId, title: p.title, body: p.description, style, photos });
+      const photos = mode === "text" ? false : mode === "photo" ? true : "ai";
+      const files = await window.fanpost.hotCards({ accountId: p.accountId, title: p.title, body: p.description, style, photos, aiStyle, ...(mode === "ai" && fresh ? { fresh: true } : {}) });
       const thumbs = await Promise.all(files.map((f) => window.fanpost.readThumb(f).catch(() => "")));
-      setCards((c) => ({ ...c, [i]: { style, photos, files, thumbs } }));
+      setCards((c) => ({ ...c, [i]: { style, mode, files, thumbs } }));
     } catch (e) {
       showError(e);
     } finally {
       setCardBusy(-1);
+      setBusyMode("");
+      setBusyFresh(false);
     }
   };
 
-  return { cards, videos, videoBusy, watching, setWatching, cardBusy, busyPhotos, dropMedia, resetMedia, videoFor, previewVideo, makeCards };
+  return { cards, videos, videoBusy, watching, setWatching, cardBusy, busyMode, busyFresh, dropMedia, resetMedia, videoFor, previewVideo, makeCards };
 }
 
 export type HotMedia = ReturnType<typeof useHotMedia>;

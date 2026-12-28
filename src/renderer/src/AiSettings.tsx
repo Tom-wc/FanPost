@@ -3,7 +3,6 @@ import { Alert, AutoComplete, Button, Input, InputNumber, Modal, Popconfirm, Sel
 import type { AiProviderView } from "../../shared/ai";
 import { isLocalEndpoint, PROVIDER_TEMPLATES } from "../../shared/ai";
 import { ModelGuide } from "./ModelGuide";
-import { ImageSettings } from "./ImageSettings";
 
 interface Draft extends AiProviderView {
   apiKey: string;
@@ -305,8 +304,6 @@ export function AiSettings() {
           编辑器里的润色、扩写、精简、标题、话题都走「默认」这个模型。
         </p>
       )}
-
-      <ImageSettings />
 
       <div className="ai-guide-block">
         <button type="button" className="ai-guide-toggle" onClick={() => setGuideOpen(true)}>

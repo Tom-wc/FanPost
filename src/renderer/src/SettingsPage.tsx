@@ -10,7 +10,9 @@ import { LicensePanel } from "./LicensePanel";
 import { AddonPanel } from "./AddonPanel";
 import { MpPanel } from "./MpPanel";
 import { AiSettings } from "./AiSettings";
+import { ImageSettings } from "./ImageSettings";
 import { VoiceSettings } from "./VoiceSettings";
+import { GenStockKeys } from "./GenStockKeys";
 import { IpPanel } from "./IpPanel";
 import { EnvPanel } from "./EnvPanel";
 import { AppearancePanel } from "./AppearancePanel";
@@ -283,7 +285,7 @@ export function SettingsPage({
         </button>
         <button type="button" role="tab" aria-selected={group === "feature"} className={group === "feature" ? "active" : ""} onClick={() => setGroup("feature")}>
           <b>功能设置</b>
-          <small>AI 模型 · 公众号 · 评论回复 · 扩展插件</small>
+          <small>AI 模型 · 生图模型 · 图库 · 公众号 · 评论回复 · 扩展插件</small>
         </button>
         <button type="button" role="tab" aria-selected={group === "look"} className={group === "look" ? "active" : ""} onClick={() => setGroup("look")}>
           <b>界面配色</b>
@@ -396,8 +398,16 @@ export function SettingsPage({
             <AiSettings />
           </Section>
 
+          <Section title="生图模型" help="ai">
+            <ImageSettings />
+          </Section>
+
           <Section title="配音" help="hot">
             <VoiceSettings />
+          </Section>
+
+          <Section title="图库" help="stock">
+            <GenStockKeys />
           </Section>
 
           <Section title="评论与私信" help="leads">
