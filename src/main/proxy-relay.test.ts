@@ -254,6 +254,26 @@ test("relay works again once a dead upstream comes back on the same port", async
   }
 });
 
+test("relay does not report a proxy fault when the browser closes before the handshake finishes", async () => {
+  const upstream = await fakeSocks("alice", "s3cret");
+  const errors: string[] = [];
+  const relay = await startRelay({ scheme: "socks5", host: "127.0.0.1", port: upstream.port, username: "alice", password: "s3cret" }, (m) => errors.push(m));
+  try {
+    const c = net.connect(relay.port, "127.0.0.1");
+    await new Promise<void>((resolve) => {
+      c.on("connect", () => c.write(Buffer.from([5, 1, 0])));
+      c.on("data", () => resolve());
+    });
+    c.destroy();
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual(errors, []);
+    assert.deepEqual(upstream.seen, []);
+  } finally {
+    await relay.close();
+    upstream.close();
+  }
+});
+
 test("relay tears down the upstream when the browser side goes away", async () => {
   const echo = await echoServer();
   const upstream = await fakeHttpProxy("bob", "pw");

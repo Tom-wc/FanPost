@@ -174,8 +174,14 @@ export function startRelay(upstream: ProxyConfig, onError: (message: string) => 
     void (async () => {
       let remote: net.Socket | undefined;
       const reader = new Reader(client);
+      let target: Target;
       try {
-        const target = await readTarget(client, reader);
+        target = await readTarget(client, reader);
+      } catch {
+        client.destroy();
+        return;
+      }
+      try {
         const up = await openUpstream(upstream, target);
         remote = up.socket;
         sockets.add(remote);

@@ -9,26 +9,10 @@ import type { Platform } from "../shared/types";
 import type { EnvProfile } from "./browser/fingerprint";
 import { pushSample, type EnvAlert } from "../shared/env-health";
 import { explainProxyError } from "../shared/proxy-extract";
+import { runExitProbe, type ExitProbe } from "../shared/exit-sources";
 
 const SEED_MAX = 2 ** 31 - 1;
-const EXIT_TIMEOUT_MS = 12000;
-const EXIT_SOURCES: Array<{ url: string; parse: (text: string) => { ip: string; region?: string; isp?: string } | undefined }> = [
-  {
-    url: "https://myip.ipip.net/json",
-    parse: (text) => {
-      const j = JSON.parse(text) as { data?: { ip?: string; location?: string[] } };
-      const loc = (j.data?.location || []).filter(Boolean);
-      return j.data?.ip ? { ip: j.data.ip, region: loc.slice(0, 3).join(" "), isp: loc[4] } : undefined;
-    },
-  },
-  {
-    url: "https://api.ipify.org?format=json",
-    parse: (text) => {
-      const j = JSON.parse(text) as { ip?: string };
-      return j.ip ? { ip: j.ip } : undefined;
-    },
-  },
-];
+const EXIT_TIMEOUT_MS = 8000;
 
 interface EnvFile {
   accounts: Record<string, AccountEnv>;
@@ -66,8 +50,9 @@ export class AccountEnvs {
     codec: osCodec(),
   });
   private readonly relays = new Map<string, { key: string; relay: Relay }>();
-  private readonly relayErrors = new Map<string, string>();
+  private readonly relayErrors = new Map<string, { message: string; at: number }>();
   private readonly applied = new Map<string, string>();
+  private readonly exitChecks = new Map<string, Promise<ExitInfo>>();
 
   load() {
     return this.store.load();
@@ -165,7 +150,7 @@ export class AccountEnvs {
     if (existing?.key === key) return "socks5://127.0.0.1:" + existing.relay.port;
     await this.closeRelay(id);
     const relay = await startRelay(proxy, (message) => {
-      this.relayErrors.set(id, message);
+      this.relayErrors.set(id, { message, at: Date.now() });
       void writeBrowserLog(`proxy-relay-error account=${id} error=${message}`);
     });
     this.relays.set(id, { key, relay });
@@ -184,27 +169,42 @@ export class AccountEnvs {
     void writeBrowserLog(`proxy-applied account=${id} mode=${env.proxy ? env.proxy.scheme : "direct"}`);
   }
 
-  async checkExit(id: string): Promise<ExitInfo> {
+  checkExit(id: string): Promise<ExitInfo> {
+    const running = this.exitChecks.get(id);
+    if (running) return running;
+    const job = this.runCheckExit(id).finally(() => {
+      this.exitChecks.delete(id);
+    });
+    this.exitChecks.set(id, job);
+    return job;
+  }
+
+  private exitError(env: AccountEnv, reason: string): string {
+    return env.proxy ? "连不上代理（" + explainProxyError(reason) + "）" : "网络不通";
+  }
+
+  private async runCheckExit(id: string): Promise<ExitInfo> {
     await this.ensure(id);
     await this.applyNetwork(id);
     const env = this.envOf(id);
     const ses = session.fromPartition(accountPartition(id));
     const previous = env.exit?.ip;
-    this.relayErrors.delete(id);
     const started = Date.now();
-    let info: ExitInfo = { ip: "", checkedAt: new Date().toISOString(), error: "查不到出口 IP" };
-    for (const source of EXIT_SOURCES) {
-      try {
-        const res = await ses.fetch(source.url, { signal: AbortSignal.timeout(EXIT_TIMEOUT_MS), cache: "no-store" });
-        const got = source.parse(await res.text());
-        if (got) {
-          info = { ...got, checkedAt: new Date().toISOString() };
-          break;
-        }
-      } catch (error) {
-        const reason = this.relayErrors.get(id) || (error instanceof Error ? error.message : String(error)).slice(0, 60);
-        info = { ip: "", checkedAt: new Date().toISOString(), error: env.proxy ? "连不上代理（" + explainProxyError(reason) + "）" : "网络不通" };
-      }
+    this.relayErrors.delete(id);
+    const result = await runExitProbe({
+      timeoutMs: EXIT_TIMEOUT_MS,
+      fetchText: async (url, timeoutMs) => {
+        const res = await ses.fetch(url, { signal: AbortSignal.timeout(timeoutMs), cache: "no-store" });
+        return { ok: res.ok, status: res.status, text: await res.text() };
+      },
+    });
+    let info: ExitInfo;
+    if (result.probe) {
+      info = { ...(result.probe as ExitProbe), checkedAt: new Date().toISOString() };
+    } else {
+      const relay = this.relayErrors.get(id);
+      const reason = (relay && relay.at >= started ? relay.message : result.failures[result.failures.length - 1] || "查不到出口 IP").slice(0, 60);
+      info = { ip: "", checkedAt: new Date().toISOString(), error: this.exitError(env, reason) };
     }
     const withPrev = previous && info.ip && previous !== info.ip ? { ...info, previousIp: previous } : info;
     await this.store.update((d) => {

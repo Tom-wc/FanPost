@@ -155,7 +155,7 @@ test("preflightIssues does not flag accounts on the local network as sharing an 
 });
 
 test("one account per platform may stay on the local network without a reminder", () => {
-  const proxy = { scheme: "socks5" as const, host: "127.0.0.1", port: 10808 };
+  const proxy = { scheme: "socks5" as const, host: "127.0.0.1", port: 1080 };
   const envs: Record<string, AccountEnv> = { a: { seed: 1 }, b: { seed: 2, proxy, exit: { ip: "9.9.9.9", checkedAt: "" } } };
   const base = { platform: "xiaohongshu" as const, envs, requireProxy: { xiaohongshu: true }, platformOf: () => "xiaohongshu" as const, nameOf: (id: string) => "号" + id, accountIds: ["a", "b"] };
   assert.deepEqual(localPeers({ ...base, accountId: "a" }), []);
