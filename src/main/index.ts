@@ -33,6 +33,7 @@ import {
   dropTaskReminders,
   loginTransition,
   taskNotification,
+  repeatsUnreadNotice,
 } from "./notify-core";
 import { contentFor, supportsType, weixinVideoTitle } from "../shared/platform-rules";
 import { isDeclaration } from "../shared/declarations";
@@ -351,7 +352,10 @@ async function notifyTask(taskId: string) {
     task.title,
     task.message,
   );
-  if (input) await notifier.notify({ ...input, accountId: account.id, taskId: task.id });
+  if (!input) return;
+  const notice = { ...input, accountId: account.id, taskId: task.id };
+  if (repeatsUnreadNotice(data, notice)) return;
+  await notifier.notify(notice);
 }
 const AUTO_VERIFY_DELAYS_MS = [20_000, 120_000, 300_000, 600_000, 1_200_000, 1_800_000];
 const AUTO_SUBMIT_VERIFY_DELAY_MS = 8000;

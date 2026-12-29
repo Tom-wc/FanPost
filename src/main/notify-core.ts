@@ -41,6 +41,19 @@ export function pushNotification(
   return created;
 }
 
+export function repeatsUnreadNotice(data: AppData, input: NotificationInput): boolean {
+  return data.notifications.some(
+    (n) =>
+      !n.read &&
+      n.kind === input.kind &&
+      (n.accountId || "") === (input.accountId || "") &&
+      (n.taskId || "") === (input.taskId || "") &&
+      n.level === input.level &&
+      n.title === input.title &&
+      n.message === input.message,
+  );
+}
+
 export function dropTaskReminders(data: AppData, taskId: string): number {
   const before = data.notifications.length;
   data.notifications = data.notifications.filter(

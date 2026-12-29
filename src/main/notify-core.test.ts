@@ -8,6 +8,7 @@ import {
   pushNotification,
   dropTaskReminders,
   taskNotification,
+  repeatsUnreadNotice,
   wantsSystemToast,
 } from "./notify-core.ts";
 import { checkContent, contentFor, isAssisted, platformRule, supportsType, titleLength, weixinShortTitle, weixinVideoTitle } from "../shared/platform-rules.ts";
@@ -64,6 +65,24 @@ test("task statuses map to notification levels; in-progress statuses are silent"
   assert.equal(taskNotification("failed", "知乎", "A", "t", "x")?.level, "error");
   assert.equal(taskNotification("manual_required", "知乎", "A", "t", "x")?.kind, "manual_required");
   assert.equal(taskNotification("uploading", "知乎", "A", "t", "x"), undefined);
+});
+
+test("an identical unread notice for the same task is not sent a second time", () => {
+  const data = blank();
+  const input = { level: "success" as const, kind: "publish_success" as const, title: "知乎 · A 发布成功", message: "标题", accountId: "a1", taskId: "t1" };
+  assert.equal(repeatsUnreadNotice(data, input), false);
+  pushNotification(data, input, "n1", "t1");
+  assert.equal(repeatsUnreadNotice(data, input), true);
+  assert.equal(repeatsUnreadNotice(data, { ...input, message: "另一个标题" }), false);
+  assert.equal(repeatsUnreadNotice(data, { ...input, taskId: "t2" }), false);
+});
+
+test("a read notice with the same content does not block a new one", () => {
+  const data = blank();
+  const input = { level: "success" as const, kind: "publish_success" as const, title: "知乎 · A 发布成功", message: "标题", accountId: "a1", taskId: "t1" };
+  const n = pushNotification(data, input, "n1", "t1");
+  data.notifications[0] = { ...n, read: true };
+  assert.equal(repeatsUnreadNotice(data, input), false);
 });
 
 test("login transitions only fire on edges", () => {
