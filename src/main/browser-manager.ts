@@ -176,8 +176,8 @@ export class BrowserManager {
   }
 
   private async fitActive(view: WebContentsView) {
-    const wc = view.webContents;
-    if (wc.isDestroyed()) return;
+    const wc = view?.webContents;
+    if (!wc || wc.isDestroyed()) return;
     if (!this.isShown(view)) {
       wc.setZoomFactor(1);
       return;
@@ -198,7 +198,7 @@ export class BrowserManager {
   }
 
   private refitSoon(view: WebContentsView, fresh = false) {
-    if (fresh) this.fitState.delete(view.webContents);
+    if (fresh && view?.webContents) this.fitState.delete(view.webContents);
     void this.fitActive(view);
     for (const ms of REFIT_DELAYS_MS) setTimeout(() => void this.fitActive(view), ms);
   }
