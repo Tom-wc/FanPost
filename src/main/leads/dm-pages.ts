@@ -213,6 +213,21 @@ export function dmFillScript(cfg: DmPageConfig, index: number, author: string, b
   const TEXT = ${TEXT};
   const AUTHOR = ${AUTHOR};
   const SHADOW = ${SHADOW};
+  const INPUT_WAIT_MS = 8000;
+  const askTrustedInput = async () => {
+    window.__fpInputReq = { kind: "text", text: TEXT };
+    const t0 = Date.now();
+    while (Date.now() - t0 < INPUT_WAIT_MS) {
+      if (window.__fpInputReq && window.__fpInputReq.done) {
+        const ok = window.__fpInputReq.ok !== false;
+        window.__fpInputReq = null;
+        return ok;
+      }
+      await sleep(50);
+    }
+    window.__fpInputReq = null;
+    return false;
+  };
   const hostEl = SHADOW ? document.querySelector(SHADOW) : null;
   const scope = (hostEl && hostEl.shadowRoot) || document;
   const all = [...scope.querySelectorAll(${LIST})].filter((el) => el.offsetParent);
@@ -259,13 +274,15 @@ export function dmFillScript(cfg: DmPageConfig, index: number, author: string, b
       range.selectNodeContents(box);
       sel.removeAllRanges();
       sel.addRange(range);
-      document.execCommand("delete");
     } catch (e) {}
-    let inserted = false;
-    try { inserted = document.execCommand("insertText", false, TEXT); } catch (e) {}
-    if (!inserted || !(box.innerText || "").trim()) {
-      box.innerText = TEXT;
-      box.dispatchEvent(new InputEvent("input", { bubbles: true, data: TEXT }));
+    const typed = await askTrustedInput();
+    if (!typed || !(box.innerText || "").trim()) {
+      let inserted = false;
+      try { inserted = document.execCommand("insertText", false, TEXT); } catch (e) {}
+      if (!inserted || !(box.innerText || "").trim()) {
+        box.innerText = TEXT;
+        box.dispatchEvent(new InputEvent("input", { bubbles: true, data: TEXT }));
+      }
     }
   }
   await sleep(500);

@@ -254,6 +254,114 @@ test("kuaishou extract keeps the page's relative time when the comment list resp
   assert.equal(out.items[0].time, "3小时前");
 });
 
+function draftEditorPage() {
+  const state = { text: "", lit: false, clicked: 0, typed: [] as string[] };
+  const replyBtn = { offsetParent: {}, textContent: "回复", contains: () => false, click: () => undefined };
+  const sendBtn = {
+    offsetParent: {},
+    textContent: "发布",
+    className: "CommentEditorV2-singleButton",
+    get disabled() {
+      return !state.lit;
+    },
+    getAttribute: () => null,
+    contains: () => false,
+    querySelector: () => null,
+    click: () => {
+      state.clicked += 1;
+      state.text = "";
+      state.lit = false;
+    },
+  };
+  const wrap = { parentElement: null, querySelectorAll: (sel: string) => (sel === "button, span, div, a" ? [sendBtn] : []) };
+  const box = {
+    offsetParent: {},
+    tagName: "DIV",
+    parentElement: wrap,
+    getAttribute: () => null,
+    focus: () => undefined,
+    get innerText() {
+      return state.text;
+    },
+    set innerText(v: string) {
+      state.text = v;
+    },
+    dispatchEvent: () => true,
+  };
+  const selection = { removeAllRanges: () => undefined, addRange: () => undefined };
+  class FakeXHR {
+    open() {}
+    send() {}
+  }
+  let req: { kind?: string; text?: string; taken?: boolean; done?: boolean } | null = null;
+  const win: Record<string, unknown> = {
+    getSelection: () => selection,
+    fetch: async () => ({}),
+    XMLHttpRequest: FakeXHR,
+  };
+  Object.defineProperty(win, "__fpInputReq", {
+    get: () => req,
+    set: (v: typeof req) => {
+      req = v;
+      if (!v || v.kind !== "text" || v.taken) return;
+      v.taken = true;
+      setImmediate(() => {
+        state.typed.push(String(v.text || ""));
+        state.text = String(v.text || "");
+        state.lit = true;
+        v.done = true;
+      });
+    },
+  });
+  const document = {
+    querySelectorAll: (sel: string) => {
+      if (sel === "textarea, [contenteditable=true]") return [box];
+      if (sel === "button, a, span, div, p") return [replyBtn];
+      return [];
+    },
+    createRange: () => ({ selectNodeContents: () => undefined }),
+    execCommand: (cmd: string, _ui?: boolean, value?: string) => {
+      if (cmd === "insertText") {
+        state.text = String(value || "");
+        return true;
+      }
+      if (cmd === "delete") {
+        state.text = "";
+        return true;
+      }
+      return false;
+    },
+  };
+  return { document, win, state };
+}
+
+async function runDraftFill(script: string) {
+  const page = draftEditorPage();
+  const fn = new Function("document", "window", "InputEvent", "XMLHttpRequest", "setTimeout", `return ${script}`);
+  const raw = await fn(page.document, page.win, class {}, class {}, (cb: () => void) => setImmediate(cb));
+  return { out: JSON.parse(String(raw)), state: page.state };
+}
+
+test("zhihu draft editor gets trusted input so the greyed publish button lights up", async () => {
+  const { fillScript } = await import("./platforms.ts");
+  const { out, state } = await runDraftFill(fillScript(0, "感谢关注", false));
+  assert.deepEqual(state.typed, ["感谢关注"]);
+  assert.equal(state.text, "感谢关注");
+  assert.equal(out.ok, true);
+  assert.equal(out.sent, false);
+  assert.equal(out.sendButton, "发布");
+  assert.equal(state.clicked, 0);
+});
+
+test("auto send clicks publish only after trusted input enabled it", async () => {
+  const { fillScript } = await import("./platforms.ts");
+  const { out, state } = await runDraftFill(fillScript(0, "感谢关注", true));
+  assert.equal(state.clicked, 1);
+  assert.equal(out.ok, true);
+  assert.equal(out.sent, true);
+  assert.equal(out.sendButton, "发布");
+});
+
 test("kuaishou prepare switches to the work the comment belongs to", async () => {
   const prep = COMMENT_PAGES.kuaishou?.prepare as (i: { itemTitle?: string }) => string;
   const { out, current } = await runKuaishouScript(prep({ itemTitle: KUAISHOU_WORKS[2].title }), KUAISHOU_WORKS);

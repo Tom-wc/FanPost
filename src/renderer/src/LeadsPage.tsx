@@ -107,7 +107,7 @@ export function LeadsPage({
   const [pickerOpen, setPickerOpen] = useState(false);
   /** 只看某几个号：同平台多号混在一个列表里根本看不过来 */
   const [accountFilter, setAccountFilter] = useState<string[]>([]);
-  const [reply, setReply] = useState<{ item: CommentItem; text: string; send: boolean }>();
+  const [reply, setReply] = useState<{ item: CommentItem; text: string }>();
   const [busyReply, setBusyReply] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [settings, setSettings] = useState<LeadsSettings>(DEFAULT_LEADS_SETTINGS);
@@ -195,7 +195,7 @@ export function LeadsPage({
     // 必须按关键词命中来找规则，不能只看平台：否则会拿一条其实不匹配的内容话术预填进来
     const rule = firstRuleFor(settings.rules, item);
     const text = rule ? renderReply(pickReply(rule, 0), item) : "";
-    setReply({ item, text, send: settings.autoSend });
+    setReply({ item, text });
   };
 
   const sendReply = async () => {
@@ -206,16 +206,16 @@ export function LeadsPage({
     }
     setBusyReply(true);
     try {
-      const r = await window.fanpost.replyLead({ id: reply.item.id, text: reply.text.trim(), send: reply.send && settings.autoSend });
+      if (!(await ensureAutoSend("回复"))) return;
+      const r = await window.fanpost.replyLead({ id: reply.item.id, text: reply.text.trim(), send: true });
       if (!r.ok) {
         message.error(r.error || "发送失败");
         return;
       }
-      const shouldSend = reply.send && settings.autoSend;
-      if (shouldSend && r.sent === false) {
-        message.warning(r.hint || "已填好但没发出去");
+      if (r.sent === false) {
+        message.warning(r.hint || "没确认发出去");
       } else {
-        message.success(r.hint || "已处理");
+        message.success(r.hint || "已发送");
       }
       setReply(undefined);
       await refresh();
@@ -256,12 +256,12 @@ export function LeadsPage({
       }),
     [autoTargets, settings.rules],
   );
-  const ensureAutoSend = () =>
+  const ensureAutoSend = (what: string) =>
     new Promise<boolean>((resolve) => {
       if (settings.autoSend) return resolve(true);
       Modal.confirm({
-        title: "批量回复需要打开「自动发送」",
-        content: "批量回复会逐条在平台上点「发送」，真的发出去。现在「自动发送」是关着的，要打开它并继续吗？以后在右上角随时可以关掉。",
+        title: what + "需要打开「自动发送」",
+        content: what + "会在后台打开平台页面，真的点「发送」发出去。现在「自动发送」是关着的，要打开它并继续吗？以后在右上角随时可以关掉。",
         okText: "打开并继续",
         cancelText: "先不发",
         onOk: async () => {
@@ -273,13 +273,13 @@ export function LeadsPage({
       });
     });
   const openBulk = async () => {
-    if (!(await ensureAutoSend())) return;
+    if (!(await ensureAutoSend("批量回复"))) return;
     setBulkPick([]);
     setBulkOpen(true);
   };
   const runAll = async () => {
     if (!bulkPick.length) return;
-    if (!(await ensureAutoSend())) return;
+    if (!(await ensureAutoSend("批量回复"))) return;
     setBulk(true);
     try {
       const r = await window.fanpost.replyAllLeads({ ids: bulkPick, kind });
@@ -450,7 +450,7 @@ export function LeadsPage({
             </button>
           </div>
           <span className="leads-auto">
-            <Tooltip title="开启后，「回复」会直接点平台发送；验证阶段建议先关着，人确认一遍">
+            <Tooltip title="开启后，「回复」会在后台直接点平台发送；关着时点「回复」会先问你要不要打开">
               <span className="muted">自动发送</span>
             </Tooltip>
             <Switch size="small" checked={settings.autoSend} onChange={(v) => void saveSettings({ ...settings, autoSend: v })} />
@@ -622,7 +622,7 @@ export function LeadsPage({
             <span className="ai-modal-meta">{reply ? platformMap[reply.item.platform].name + " · " + reply.item.accountName : ""}</span>
             <Button onClick={() => setReply(undefined)}>取消</Button>
             <Button type="primary" loading={busyReply} onClick={() => void sendReply()}>
-              {settings.autoSend && reply?.send ? "填入并发送" : "填入输入框"}
+              后台发送
             </Button>
           </div>
         }
@@ -638,16 +638,13 @@ export function LeadsPage({
               placeholder="写一句回复，可以带 {{author}} 自动替换成对方名字"
               onChange={(e) => setReply({ ...reply, text: e.target.value })}
             />
-            <Checkbox checked={reply.send} disabled={!settings.autoSend} onChange={(e) => setReply({ ...reply, send: e.target.checked })}>
-              填完自动点「发送」{!settings.autoSend && "（先在右上角打开自动发送）"}
-            </Checkbox>
             <Alert
               type="info"
               showIcon
               title={isDm ? "会给这个账号的对方发一条私信，不会群发" : "会给这个账号填一条回复，不会碰别人的作品"}
               description={isDm
-                ? "私信会填进和对方的会话输入框。关着自动发送时，到刚弹出的窗口确认内容再点发送；平台如果要求验证码，按提示过一次就行。"
-                : "回复会填进你自己的后台评论框。关着自动发送时，到刚弹出的窗口确认内容再点发送；平台如果要求验证码，按提示过一次就行。"}
+                ? "私信在后台打开和对方的会话，填进输入框并点发送，不会弹出窗口，也不打断你正在看的页面；平台如果要求验证码，按提示过一次就行。"
+                : "回复在后台打开这个账号的评论管理页，填进回复框并点发送，不会弹出窗口，也不打断你正在看的页面；平台如果要求验证码，按提示过一次就行。"}
             />
           </div>
         )}

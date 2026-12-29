@@ -652,6 +652,21 @@ export const fillScript = (index: number, body: string, send: boolean, replySel?
   const clean = (s) => (s || "").replace(/[\\u200b-\\u200d\\ufeff]/g, "").replace(/\\s+/g, " ").trim();
   const norm = (s) => (s || "").replace(/[\\u200b-\\u200d\\ufeff]/g, "").replace(/\\s+/g, "").toLowerCase();
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const INPUT_WAIT_MS = 8000;
+  const askTrustedInput = async () => {
+    window.__fpInputReq = { kind: "text", text: TEXT };
+    const t0 = Date.now();
+    while (Date.now() - t0 < INPUT_WAIT_MS) {
+      if (window.__fpInputReq && window.__fpInputReq.done) {
+        const ok = window.__fpInputReq.ok !== false;
+        window.__fpInputReq = null;
+        return ok;
+      }
+      await sleep(50);
+    }
+    window.__fpInputReq = null;
+    return false;
+  };
   const SEL = ${JSON.stringify(replySel || "")};
   let anchors;
   if (SEL) {
@@ -679,21 +694,21 @@ export const fillScript = (index: number, body: string, send: boolean, replySel?
     setter.call(box, TEXT);
     box.dispatchEvent(new Event("input", { bubbles: true }));
   } else {
-    // 先清掉残留草稿，再用 insertText 让 Draft.js 这类富文本框走自己的输入事件；
-    // 直接改 innerText 这些框收不到状态，点发送会发不出去
     try {
       const sel = window.getSelection();
       const range = document.createRange();
       range.selectNodeContents(box);
       sel.removeAllRanges();
       sel.addRange(range);
-      document.execCommand("delete");
     } catch (e) {}
-    let inserted = false;
-    try { inserted = document.execCommand("insertText", false, TEXT); } catch (e) {}
-    if (!inserted || !(box.innerText || "").trim()) {
-      box.innerText = TEXT;
-      box.dispatchEvent(new InputEvent("input", { bubbles: true, data: TEXT }));
+    const typed = await askTrustedInput();
+    if (!typed || !(box.innerText || "").trim()) {
+      let inserted = false;
+      try { inserted = document.execCommand("insertText", false, TEXT); } catch (e) {}
+      if (!inserted || !(box.innerText || "").trim()) {
+        box.innerText = TEXT;
+        box.dispatchEvent(new InputEvent("input", { bubbles: true, data: TEXT }));
+      }
     }
   }
   await sleep(400);

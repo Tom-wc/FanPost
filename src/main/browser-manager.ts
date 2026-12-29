@@ -49,7 +49,6 @@ export class BrowserManager {
   private inspectTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private inspectVersions = new Map<string, number>();
   private sessionFlushes = new Map<string, Promise<void>>();
-  private revealWindows = new Map<string, BrowserWindow>();
   private xhsOrigins = new Map<string, string>();
   private dock?: BrowserWindow;
   private active?: string;
@@ -67,8 +66,6 @@ export class BrowserManager {
     }, REFIT_INTERVAL_MS);
     win.on("closed", () => {
       clearInterval(refit);
-      for (const w of this.revealWindows.values()) if (!w.isDestroyed()) w.destroy();
-      this.revealWindows.clear();
       if (this.dock && !this.dock.isDestroyed()) this.dock.destroy();
       this.dock = undefined;
     });
@@ -384,12 +381,7 @@ export class BrowserManager {
     await (await this.viewFor(account)).webContents.loadURL(url).catch(ignoreAborted).catch(() => undefined);
   }
 
-  /** 用账号自己的登录态开一个隐藏页面跑脚本（评论抓取、后台回复等），跑完默认销毁；keepIf 为真时保留窗口给用户手动确认。 */
-  async withHiddenPage<T>(
-    account: Account,
-    run: (wc: Electron.WebContents) => Promise<T>,
-    opts?: { keepIf?: (result: T) => boolean; title?: string },
-  ): Promise<T> {
+  async withHiddenPage<T>(account: Account, run: (wc: Electron.WebContents) => Promise<T>): Promise<T> {
     const hidden = await this.hiddenWindow(account);
     let result: T;
     try {
@@ -400,20 +392,7 @@ export class BrowserManager {
       throw error;
     }
     await this.flushAccountSession(account.id, "hidden-page");
-    if (!hidden.isDestroyed() && opts?.keepIf?.(result)) {
-      const previous = this.revealWindows.get(account.id);
-      if (previous && !previous.isDestroyed()) previous.destroy();
-      hidden.setTitle(opts.title || "FanPost");
-      hidden.setSkipTaskbar(false);
-      hidden.on("closed", () => {
-        if (this.revealWindows.get(account.id) === hidden) this.revealWindows.delete(account.id);
-      });
-      this.revealWindows.set(account.id, hidden);
-      hidden.show();
-      hidden.focus();
-    } else if (!hidden.isDestroyed()) {
-      hidden.destroy();
-    }
+    if (!hidden.isDestroyed()) hidden.destroy();
     return result;
   }
 

@@ -29,6 +29,8 @@ import {
   type LeadsSettings,
 } from "../../shared/leads";
 import type { BrowserManager } from "../browser-manager";
+import { cdp } from "../browser/cdp";
+import { withInputLock } from "../input-lock";
 import { EXTRACT_SCRIPT, fillScript, COMMENT_PAGES, PROBE_SCRIPT, pickWorks, SCANNABLE, type CommentPageConfig } from "./platforms";
 import { DM_PAGES, DM_SCANNABLE, dmFillScript, isSystemDm, type DmPageConfig } from "./dm-pages";
 
@@ -283,6 +285,42 @@ function parseFill(raw: unknown): ReplyFillResult {
   }
 }
 
+const FILL_POLL_MS = 80;
+const TRUSTED_INPUT_SETTLE_MS = 400;
+const FILL_TAKE_INPUT = "(()=>{const r=window.__fpInputReq;if(!r||r.taken||r.done)return null;r.taken=true;return{text:String(r.text||\"\")}})()";
+const fillInputDone = (ok: boolean) => "(()=>{if(window.__fpInputReq){window.__fpInputReq.ok=" + (ok ? "true" : "false") + ";window.__fpInputReq.done=true}return 1})()";
+
+async function typeTrusted(wc: WebContents, text: string): Promise<boolean> {
+  if (wc.isDestroyed() || !text) return false;
+  try {
+    await withInputLock(async () => {
+      if (wc.isDestroyed()) return;
+      await cdp(wc, "Input.insertText", { text });
+      await wait(TRUSTED_INPUT_SETTLE_MS);
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function runFill(wc: WebContents, script: string): Promise<string> {
+  let finished = false;
+  const pending = wc.executeJavaScript(script, true).finally(() => {
+    finished = true;
+  });
+  pending.catch(() => undefined);
+  while (!finished) {
+    await wait(FILL_POLL_MS);
+    if (finished) break;
+    const req = (await wc.executeJavaScript(FILL_TAKE_INPUT, true).catch(() => null)) as { text?: unknown } | null;
+    if (!req) continue;
+    const ok = await typeTrusted(wc, String(req.text || ""));
+    await wc.executeJavaScript(fillInputDone(ok), true).catch(() => undefined);
+  }
+  return pending;
+}
+
 async function replyCommentPage(
   browsers: BrowserManager,
   account: Account,
@@ -328,9 +366,8 @@ async function replyCommentPage(
             "页面里没定位到这条评论（当前页 " + located.url.replace(/^https?:\/\/[^/]+/, "") + "，抓到 " + located.count + " 条），可能已刷新或需要翻页",
         };
       }
-      return parseFill(await wc.executeJavaScript(fill(located.index, body, send, cfg.replySel), true));
+      return parseFill(await runFill(wc, fill(located.index, body, send, cfg.replySel)));
     },
-    { keepIf: (result) => result.ok === true && result.sent !== true, title: "FanPost · 待确认发送" },
   );
 }
 
@@ -355,14 +392,13 @@ async function replyDmPage(
         const list = (parsed.items || []).filter((r) => !isSystemDm(r.author || ""));
         const index = list.findIndex((r) => (r.author || "").trim() === item.author);
         if (index >= 0) {
-          const raw = await wc.executeJavaScript(dmFillScript(cfg, index, item.author, body, send), true).catch((e) => JSON.stringify({ ok: false, error: String(e) }));
+          const raw = await runFill(wc, dmFillScript(cfg, index, item.author, body, send)).catch((e) => JSON.stringify({ ok: false, error: String(e) }));
           return parseFill(raw);
         }
         await wait(DM_LOCATE_RETRY_MS);
       }
       return { ok: false, error: "私信列表里没找到「" + item.author + "」这个会话，可能对方删了会话或列表有更新，重新抓取一次" };
     },
-    { keepIf: (result) => result.ok === true && result.sent !== true, title: "FanPost · 待确认发送" },
   );
 }
 
@@ -590,7 +626,8 @@ export function registerLeads(deps: {
     if (!text) return { ok: false, error: "没有可发送的内容，先写一句或加一条规则" };
     const replyMax = isDm ? dmCfg?.replyMax : cfg?.replyMax;
     const clipped = replyMax ? Array.from(text).slice(0, replyMax).join("") : text;
-    const send = input.send === true && file.settings.autoSend;
+    if (input.send === true && !file.settings.autoSend) return { ok: false, error: "先在右上角打开「自动发送」再回复" };
+    const send = input.send === true;
 
     try {
       const parsed = isDm && dmCfg
@@ -627,9 +664,7 @@ export function registerLeads(deps: {
             ? "平台没接受这条回复：" + parsed.message
             : parsed.verify === "api" && parsed.status
               ? "接口返回 " + parsed.status + "，可能没发出去，到账号窗口看一眼"
-              : parsed.sendButton
-                ? "已填进输入框但没确认发出，在刚弹出的窗口里点「" + parsed.sendButton + "」"
-                : "已填进输入框，在刚弹出的窗口里确认后手动点发送",
+              : "没等到平台确认发出，这条回复可能没发出去，稍后刷新评论核对",
       };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };

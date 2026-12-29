@@ -163,6 +163,14 @@ test("视频号私信在 wujie 的 shadowRoot 里查找会话和输入框", () =
   assert.ok(fill.includes("[...scope.querySelectorAll("));
 });
 
+test("私信富文本输入框先请主进程可信输入，编辑器状态没更新时再退回页面内填入", () => {
+  const zh = DM_PAGES.zhihu;
+  assert.ok(zh);
+  const fill = dmFillScript(zh, 0, "小王", "你好", false);
+  assert.ok(fill.includes("__fpInputReq"));
+  assert.ok(fill.lastIndexOf('document.execCommand("insertText"') > fill.indexOf("__fpInputReq"));
+});
+
 test("没有 shadowHost 的平台仍在 document 里查找", () => {
   const zh = DM_PAGES.zhihu;
   assert.ok(zh);
