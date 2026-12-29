@@ -2,7 +2,7 @@ import type { WebContents } from "electron";
 import type { Platform } from "../../shared/types";
 import { platformMap } from "../../shared/platforms";
 import { auditReasonFrom } from "../../shared/publish-audit";
-import { backendTitleCandidates } from "../publish-verification";
+import { backendTitleCandidates, weiboProfileUrl } from "../publish-verification";
 import { writeBrowserLog } from "../log-bus";
 import { sleep } from "./cdp";
 import { clickSmallestByText } from "./dom";
@@ -54,9 +54,19 @@ async function xhsAudit(wc: WebContents, titles: string[]): Promise<VerifyResult
   return { state: "rejected", reason: auditReasonFrom(text) || "笔记审核未通过" };
 }
 
+const WEIBO_UID = "(()=>{try{const c=window.$CONFIG;return c&&c.uid?String(c.uid):''}catch(_){return ''}})()";
+const WEIBO_PROFILE_WAIT_MS = 5000;
+
 async function openManager(wc: WebContents, platform: Platform, managerUrl: string) {
   await wc.loadURL(managerUrl).catch(ignoreAborted);
   await sleep(7000);
+  if (platform === "weibo") {
+    const profile = weiboProfileUrl(String(await wc.executeJavaScript(WEIBO_UID).catch(() => "")));
+    if (profile) {
+      await wc.loadURL(profile).catch(ignoreAborted);
+      await sleep(WEIBO_PROFILE_WAIT_MS);
+    }
+  }
   if (platform === "xiaohongshu") {
     if (!(await clickSmallestByText(wc, "笔记管理"))) {
       const href = await wc

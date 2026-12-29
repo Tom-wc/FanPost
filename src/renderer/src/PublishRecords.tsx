@@ -89,12 +89,15 @@ export function PublishRecords({
   };
   const check = async (t: PublishTask) => {
     setChecking(t.id);
+    const hide = message.loading("正在到" + platformMap[t.platform].name + "后台核对已发布作品，请稍候…", 0);
     try {
       const r = await window.fanpost.checkTask(t.id);
+      hide();
       setData(r.data);
       if (r.ok) message.success("后台已找到该作品，已标记发布成功");
       else message.info("暂未找到：" + (r.reason || "作品管理里没有该标题"));
     } catch (error) {
+      hide();
       message.error("检查失败：" + (error instanceof Error ? error.message : String(error)));
     } finally {
       setChecking(undefined);

@@ -8,6 +8,11 @@ export function backendTitleCandidates(platform: string, title: string) {
     .filter((value) => value.length >= 2);
 }
 
+export function weiboProfileUrl(uid: string): string | undefined {
+  const clean = String(uid || "").trim();
+  return /^\d{5,20}$/.test(clean) ? "https://weibo.com/u/" + clean : undefined;
+}
+
 export const UPLOAD_HARD_LIMIT_MS = 1_800_000;
 const UPLOADING_TEXT = /上传中|正在上传|上传进度|处理中|转码中|解析中|(?:^|\D)(?:[1-9]?\d)(?:\.\d+)?\s?%/;
 

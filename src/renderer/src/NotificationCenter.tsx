@@ -12,6 +12,7 @@ import type { Account, AppData, AppNotification, PublishTask } from "../../share
 import type { AlertKind, EnvAlert } from "../../shared/env-health";
 import { PlatformLogo } from "./PlatformLogo";
 import { accountWho } from "../../shared/accounts";
+import { platformMap } from "../../shared/platforms";
 import { splitCheck } from "../../shared/content-check";
 import { CheckBadge } from "./TaskMessage";
 import { isConfirming, needsYou } from "../../shared/task-outcome";
@@ -107,12 +108,15 @@ export function NotificationCenter({
   };
   const check = async (task: PublishTask) => {
     setChecking(task.id);
+    const hide = message.loading("正在到" + platformMap[task.platform].name + "后台核对已发布作品，请稍候…", 0);
     try {
       const r = await window.fanpost.checkTask(task.id);
+      hide();
       setData(r.data);
       if (r.ok) message.success("后台已找到该作品，已标记发布成功");
       else message.info("暂未找到：" + (r.reason || "作品管理里没有该标题"));
     } catch (error) {
+      hide();
       message.error("检查失败：" + (error instanceof Error ? error.message : String(error)));
     } finally {
       setChecking(undefined);

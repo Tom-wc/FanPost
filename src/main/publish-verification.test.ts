@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { backendTitleCandidates, publishUploadTimeout, stillUploading } from "./publish-verification.ts";
+import { backendTitleCandidates, publishUploadTimeout, stillUploading, weiboProfileUrl } from "./publish-verification.ts";
+
+test("weibo verification URL points at the account profile when a numeric uid is known", () => {
+  assert.equal(weiboProfileUrl("3270014270"), "https://weibo.com/u/3270014270");
+  assert.equal(weiboProfileUrl(" 12345 "), "https://weibo.com/u/12345");
+  assert.equal(weiboProfileUrl(""), undefined);
+  assert.equal(weiboProfileUrl("abc"), undefined);
+  assert.equal(weiboProfileUrl("12/../u/1"), undefined);
+});
 
 test("Bilibili and Weixin cannot verify another video with a shared title prefix", () => {
   const title = "今日开源热点趋势项目推荐：supabase｜围绕 Postgres 的开发平台";
