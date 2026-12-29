@@ -7,6 +7,7 @@ import { writeBrowserLog } from "../log-bus";
 import { sleep } from "./cdp";
 import { clickSmallestByText } from "./dom";
 import { ignoreAborted, platformTitle, xhsOriginFromUrl } from "./common";
+import { MANAGER_SNAPSHOT } from "./manager-snapshot";
 
 export const weixinPostListRecorder = `(()=>{try{if(window.__fanpostPostListRecorder)return true;window.__fanpostPostListRecorder=true;window.__fanpostPostListEvidence=[];const record=(url,body)=>{if(!/\\/post\\/post_list(?:\\?|$)/.test(String(url||""))||typeof body!=="string")return;try{const parsed=JSON.parse(body);const list=parsed?.data?.list;if(!Array.isArray(list))return;const titles=list.map(item=>({objectId:String(item?.objectId||"").slice(0,120),createTime:item?.createTime,titles:[item?.desc?.description,item?.desc?.mpTitle,item?.description,item?.title,...(Array.isArray(item?.desc?.shortTitle)?item.desc.shortTitle.map(value=>typeof value==="string"?value:value?.shortTitle):[])].filter(value=>typeof value==="string"&&value.trim())}));window.__fanpostPostListEvidence.push({url:String(url),titles});if(window.__fanpostPostListEvidence.length>4)window.__fanpostPostListEvidence.shift()}catch(_){}};const fetch0=window.fetch;if(typeof fetch0==="function")window.fetch=function(input,init){const url=typeof input==="string"?input:input?.url||"";return fetch0.call(this,input,init).then(response=>{if(/\\/post\\/post_list(?:\\?|$)/.test(String(url)))response.clone().text().then(body=>record(url,body)).catch(()=>{});return response})};const open0=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(method,url){this.__fanpostPostListUrl=String(url||"");return open0.apply(this,arguments)};const send0=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.send=function(body){if(/\\/post\\/post_list(?:\\?|$)/.test(this.__fanpostPostListUrl||""))this.addEventListener("load",()=>{try{record(this.__fanpostPostListUrl,this.responseText)}catch(_){}});return send0.call(this,body)};return true}catch(_){return false}})()`;
 
@@ -24,9 +25,7 @@ const MANAGER_URLS: Partial<Record<Platform, string>> = {
 
 const VERIFY_TITLE_LIMIT: Partial<Record<Platform, number>> = { xiaohongshu: 20, douyin: 30, toutiao: 30 };
 
-const SNAPSHOT =
-  "(()=>{const all=root=>{const result=[];for(const e of root.querySelectorAll('*')){result.push(e);if(e.shadowRoot)result.push(...all(e.shadowRoot))}return result};const text=((document.body?.innerText||'')+' '+all(document).map(e=>e.shadowRoot?(e.shadowRoot.innerText||e.shadowRoot.textContent||''):'').join(' ')).slice(0,120000);return{url:location.href,text,login:/扫码登录|手机号登录|验证码登录|短信登录|密码登录|立即登录/.test(text)||location.pathname.includes('/login')||location.pathname.includes('/auth')}})()";
-
+const SNAPSHOT = MANAGER_SNAPSHOT;
 
 const normalize = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
