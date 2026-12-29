@@ -354,19 +354,72 @@ const KUAISHOU_EXTRACT = `(async () => {
     }
     return 0;
   };
+  const pad = (n) => String(n).padStart(2, "0");
+  const fmt = (ms) => {
+    const d = new Date(ms);
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+  };
+  const keyOf = (a, c) => JSON.stringify([clean(a), clean(c)]);
+  let latest = new Map();
+  const record = (url, text) => {
+    if (!/comment\\/commentList/.test(String(url))) return;
+    try {
+      const j = JSON.parse(text);
+      const list = j && j.data && j.data.list;
+      if (!Array.isArray(list)) return;
+      const next = new Map();
+      for (const c of list) {
+        if (!c || !c.timestamp) continue;
+        const k = keyOf(c.authorName, c.content);
+        if (!next.has(k)) next.set(k, []);
+        next.get(k).push(Number(c.timestamp));
+      }
+      latest = next;
+    } catch (e) {}
+  };
+  const oOpen = XMLHttpRequest.prototype.open;
+  const oSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+    this.__ksUrl = String(url);
+    return oOpen.call(this, method, url, ...rest);
+  };
+  XMLHttpRequest.prototype.send = function (body) {
+    this.addEventListener("load", () => {
+      let text = "";
+      try {
+        text = typeof this.responseText === "string" ? this.responseText : JSON.stringify(this.response);
+      } catch (e) {
+        return;
+      }
+      record(this.__ksUrl, text);
+    });
+    return oSend.call(this, body);
+  };
+  const titleOf = (row) => clean((row.querySelector(".video-info__content__title") || {}).innerText || "").split("\\n")[0].slice(0, 80);
+  const visibleRows = () => [...document.querySelectorAll(".video-item")].filter((r) => r.offsetParent);
   await openList();
-  const rows = [...document.querySelectorAll(".video-item")].filter((r) => r.offsetParent);
+  const targets = visibleRows()
+    .map((r, i) => ({ i, title: titleOf(r), count: countOf(r) }))
+    .filter((t) => t.count > 0)
+    .slice(0, __MAX_WORKS__);
   const items = [];
   let replyButtons = 0;
-  const targets = rows.filter((r) => countOf(r) > 0).slice(0, __MAX_WORKS__);
-  for (const row of targets) {
-    const title = clean((row.querySelector(".video-info__content__title") || {}).innerText || "").split("\\n")[0].slice(0, 80);
-    if (![...document.querySelectorAll(".video-item")].some((r) => r.offsetParent)) await openList();
+  for (const t of targets) {
+    if (!visibleRows().length) await openList();
+    const rows = visibleRows();
+    const row = (rows[t.i] && titleOf(rows[t.i]) === t.title ? rows[t.i] : rows.find((r) => titleOf(r) === t.title)) || rows[t.i];
+    if (!row) continue;
+    const realTitle = titleOf(row);
+    latest = new Map();
     row.click();
     await sleep(4000);
     const r = run();
     replyButtons += r.replyButtons;
-    for (const it of r.items) items.push({ ...it, itemTitle: it.itemTitle || title });
+    for (const it of r.items) {
+      const q = latest.get(keyOf(it.author, it.content));
+      const ts = q && q.length ? q.shift() : undefined;
+      items.push({ ...it, time: ts ? fmt(ts) : it.time, itemTitle: it.itemTitle || realTitle });
+    }
     if (items.length >= 60) break;
   }
   return JSON.stringify({ ok: true, url: location.href, title: document.title, replyButtons, items });

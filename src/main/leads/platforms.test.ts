@@ -110,3 +110,153 @@ test("douyin config scrapes works then detail pages", () => {
   assert.ok((cfg.itemUrl as (id: string) => string)("7140533666517699870").includes("work-detail/7140533666517699870"));
   assert.ok((cfg.extract || "").length > 0);
 });
+
+interface FakeWork {
+  title: string;
+  comments: { author: string; content: string; time: string; ts: number }[];
+}
+
+function kuaishouPage(works: FakeWork[]) {
+  let isListOpen = false;
+  let generation = 0;
+  let current = 0;
+  let rows: FakeRow[] = [];
+  class FakeXHR {
+    status = 0;
+    responseText = "";
+    private listeners: Record<string, (() => void)[]> = {};
+    addEventListener(type: string, fn: () => void) {
+      this.listeners[type] = [...(this.listeners[type] || []), fn];
+    }
+    open(_method?: string, _url?: string) {}
+    send(_body?: string) {
+      setImmediate(() => {
+        this.status = 200;
+        this.responseText = JSON.stringify({
+          result: 1,
+          data: { list: works[current].comments.map((c) => ({ authorName: c.author, content: c.content, timestamp: c.ts })) },
+        });
+        for (const fn of this.listeners.load || []) fn();
+      });
+    }
+  }
+  const makeRow = (work: FakeWork, index: number, gen: number): FakeRow => ({
+    index,
+    gen,
+    get offsetParent() {
+      return isListOpen && gen === generation ? {} : null;
+    },
+    querySelector(sel: string) {
+      return sel === ".video-info__content__title" ? { innerText: work.title } : null;
+    },
+    querySelectorAll() {
+      return [
+        { textContent: "100", querySelector: () => ({ getAttribute: () => "icon_play.svg" }) },
+        { textContent: String(work.comments.length), querySelector: () => ({ getAttribute: () => "icon_comment.svg" }) },
+      ];
+    },
+    click() {
+      if (isListOpen && gen === generation) {
+        isListOpen = false;
+        current = index;
+        const xhr = new FakeXHR();
+        xhr.open("POST", "/rest/cp/creator/comment/commentList?__NS_sig3=abc");
+        xhr.send("{}");
+      }
+    },
+  });
+  const openBtn = {
+    offsetParent: {},
+    textContent: "选择视频",
+    click() {
+      isListOpen = true;
+      generation += 1;
+      rows = works.map((w, i) => makeRow(w, i, generation));
+    },
+  };
+  const commentRows = () =>
+    works[current].comments.map((c) => ({
+      offsetParent: {},
+      querySelector(sel: string) {
+        if (sel === ".comment-content__detail") return { innerText: c.content };
+        if (sel === ".comment-content__username") return { innerText: c.author };
+        if (sel === ".comment-content__date") return { innerText: c.time };
+        return null;
+      },
+    }));
+  const document = {
+    title: "快手创作者服务平台",
+    querySelectorAll(sel: string) {
+      if (sel === ".video-item") return isListOpen ? rows : [];
+      if (sel === "div, span, button, input, a") return [openBtn];
+      if (sel === ".comment-item") return commentRows();
+      return [];
+    },
+  };
+  return {
+    document,
+    location: { href: "https://cp.kuaishou.com/article/comment" },
+    setTimeout: (fn: () => void) => setImmediate(fn),
+    XMLHttpRequest: FakeXHR,
+    current: () => current,
+  };
+}
+
+interface FakeRow {
+  index: number;
+  gen: number;
+  offsetParent: object | null;
+  querySelector(sel: string): { innerText: string } | null;
+  querySelectorAll(sel: string): unknown[];
+  click(): void;
+}
+
+async function runKuaishouScript(script: string, works: FakeWork[]) {
+  const page = kuaishouPage(works);
+  const fn = new Function("document", "location", "setTimeout", "XMLHttpRequest", `return ${script}`);
+  const raw = await fn(page.document, page.location, page.setTimeout, page.XMLHttpRequest);
+  return { out: JSON.parse(String(raw)), current: page.current() };
+}
+
+const fullTime = (ms: number) => {
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+};
+
+const TS_A = new Date(2026, 11, 29, 11, 20, 30).getTime();
+const TS_B = new Date(2026, 11, 28, 8, 5, 9).getTime();
+
+const KUAISHOU_WORKS: FakeWork[] = [
+  { title: "05-自动生成用款申请单 #效率提升 #发票打印", comments: [] },
+  { title: "04-自动生成报销单 #效率提升 #高效工作 #发票打印", comments: [{ author: "黄昏破晓", content: "太方便了", time: "3小时前", ts: TS_A }] },
+  { title: "02-版面切换 #发票打印 #办公技巧 #办公效率工具 #职场日常", comments: [{ author: "小准", content: "界面好看", time: "1天前", ts: TS_B }] },
+];
+
+test("kuaishou extract reads each work's own comments after the video list re-renders", async () => {
+  const script = (COMMENT_PAGES.kuaishou?.extract || "").replace(/__MAX_WORKS__/g, "5");
+  const { out, current } = await runKuaishouScript(script, KUAISHOU_WORKS);
+  assert.deepEqual(
+    out.items.map((i: { itemTitle: string; author: string; content: string; time: string }) => [i.itemTitle, i.author, i.content, i.time]),
+    [
+      ["04-自动生成报销单 #效率提升 #高效工作 #发票打印", "黄昏破晓", "太方便了", fullTime(TS_A)],
+      ["02-版面切换 #发票打印 #办公技巧 #办公效率工具 #职场日常", "小准", "界面好看", fullTime(TS_B)],
+    ],
+  );
+  assert.equal(out.replyButtons, 2);
+  assert.equal(current, 2);
+});
+
+test("kuaishou extract keeps the page's relative time when the comment list response has no timestamp", async () => {
+  const script = (COMMENT_PAGES.kuaishou?.extract || "").replace(/__MAX_WORKS__/g, "1");
+  const works: FakeWork[] = [{ title: "04-自动生成报销单 #效率提升 #高效工作 #发票打印", comments: [{ author: "黄昏破晓", content: "太方便了", time: "3小时前", ts: 0 }] }];
+  const { out } = await runKuaishouScript(script, works);
+  assert.equal(out.items[0].time, "3小时前");
+});
+
+test("kuaishou prepare switches to the work the comment belongs to", async () => {
+  const prep = COMMENT_PAGES.kuaishou?.prepare as (i: { itemTitle?: string }) => string;
+  const { out, current } = await runKuaishouScript(prep({ itemTitle: KUAISHOU_WORKS[2].title }), KUAISHOU_WORKS);
+  assert.equal(out.ok, true);
+  assert.equal(current, 2);
+});
